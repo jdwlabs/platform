@@ -86,13 +86,17 @@ _quotaTiers:
   large:
     requests.cpu: "6"
     requests.memory: 12Gi
-    limits.cpu: "12"
+    # 12 -> 16 cores and 26Gi -> 32Gi: jdwillmsen-prd sat at 96% of
+    # limits.memory and 94% of limits.cpu with real use far lower, leaving no
+    # room for a manual backup or job pod. Requests stay put; limits are
+    # ceilings, not reservations.
+    limits.cpu: "16"
     # Raised from 24Gi: jdwillmsen-prd had 1.5Gi of limits free, and a third
     # Bedrock server (512Mi) would have left FWB's 05:40 census job (1Gi)
     # refused every day. 2Gi also covers the 2560Mi a Bedrock version-check
     # candidate needs once the servers are unpinned. Only jdwillmsen-prd is
     # on this tier.
-    limits.memory: 26Gi
+    limits.memory: 32Gi
     persistentvolumeclaims: "20"
     services.loadbalancers: "5"
   ci:
