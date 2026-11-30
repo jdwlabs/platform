@@ -56,12 +56,13 @@ proxy_config:
     # All three backends verified for tool calling, which Holmes requires.
     # OpenRouter :free = 50 req/day at $0 balance (1000/day once $10 lifetime
     # credit purchased); NIM direct is a separate free quota pool.
-    # nemotron-3-super leads because nemotron-3-ultra-550b measured 433-600s+
+    # nemotron-3.5-super leads because its predecessor was faster than
+    # nemotron-3-ultra-550b, which measured 433-600s+
     # per investigation (blowing the relay's per-alert deadline); the ultra
     # model stays as the deeper-reasoning fallback.
     - model_name: sre-investigator
       litellm_params:
-        model: openrouter/nvidia/nemotron-3-super-120b-a12b:free
+        model: openrouter/nvidia/nemotron-3.5-super-vl:free
         api_key: os.environ/OPENROUTER_API_KEY
         # Holmes asks for 64k output tokens; some providers reserve quota for
         # the full max_tokens per request. 16k is ample for RCA prose.
@@ -73,7 +74,7 @@ proxy_config:
         max_tokens: 16384
     - model_name: sre-investigator-fb2
       litellm_params:
-        model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+        model: nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b
         api_key: os.environ/NVIDIA_NIM_API_KEY
         max_tokens: 16384
     # Local tier: RTX 5090 VM on pve5 (vllm-inference, static IP outside
@@ -93,7 +94,7 @@ proxy_config:
         api_base: http://192.168.1.50:8000/v1
         max_tokens: 16384
     # PR review tier, NIM-first. On a 50k-token PR with two planted bugs,
-    # Nemotron-3-Super caught both in both runs with no false findings; the
+    # its predecessor Nemotron-3-Super caught both in both runs with no false findings; the
     # local Qwen3-Coder caught one of four with three false findings, and its
     # 32k window cannot hold a large PR at all. Every entry stays off
     # OpenRouter: its :free quota is per account, not per model name, so
@@ -102,7 +103,7 @@ proxy_config:
     # virtual key is scoped to exactly these three.
     - model_name: pr-reviewer
       litellm_params:
-        model: nvidia_nim/nvidia/nemotron-3-super-120b-a12b
+        model: nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b
         api_key: os.environ/NVIDIA_NIM_API_KEY
         # A reasoning model: at 4096 its thinking alone used the whole budget
         # on a large review and returned no content (finish_reason: length).
@@ -117,13 +118,15 @@ proxy_config:
         max_tokens: 4096
     # Also PR-Agent's own fallback model: Nemotron occasionally returns YAML
     # PR-Agent cannot repair, and PR-Agent retries a failed parse only on a
-    # different model. Gemma caught one of the two planted bugs, with no false
-    # findings, in 24-41s.
+    # different model. NIM retires models without notice (HTTP 410), which is
+    # how the previous pair died; ultra is the other live Nemotron that
+    # found the planted bugs in a 24s smoke test on 2026-11-30; it is slower on
+    # large prompts, which is acceptable for a fallback.
     - model_name: pr-reviewer-fb2
       litellm_params:
-        model: nvidia_nim/google/gemma-4-31b-it
+        model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
         api_key: os.environ/NVIDIA_NIM_API_KEY
-        max_tokens: 8192
+        max_tokens: 16384
   general_settings:
     # LITELLM_MASTER_KEY is injected from the litellm-secrets ESO secret above.
     master_key: os.environ/LITELLM_MASTER_KEY
