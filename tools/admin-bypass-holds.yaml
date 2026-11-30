@@ -51,3 +51,16 @@ holds:
       after the merge and does only what its description says, moving alert
       tickets to their own Jira project. Nothing further closes this; the
       entry goes inert once the audit window passes the merge.
+  - repo: platform
+    pr: 558
+    reason: >-
+      An incident fix, merged on 2026-11-27 by an agent session using the
+      owner's login after the owner approved it in chat. No GitHub approving
+      review was submitted, so the code-owner gate on the backup CronJobs was
+      bypassed. Production Postgres had had no backup for six days, because
+      the Drive quota was full of trashed dumps, and this change stopped
+      expired dumps going to the trash. Every required check passed, and an
+      Opus review approved the final commit (1d2aa8a) before the merge. The
+      lapse is the missing review click, not the change: the backups recovered
+      that day and both jobs have uploaded on schedule since. Nothing further
+      closes this; the entry goes inert once the audit window passes the merge.
