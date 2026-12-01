@@ -341,6 +341,14 @@ rclone-offsite` reads `SecretSynced`:
    Four `verified off-site` lines in `sync` and four artifacts in the metrics
    are the finished state.
 
+**World archives.** The newest two FWB world archives go to the same Drive
+folder (`world/`) from a CronJob in the minecraft-fwb chart, not from here:
+the archives sit on a namespaced ReadWriteOnce claim that no job in `database`
+can mount. It ships off (`backup.offsite.enabled: false`), reads the same
+`kv/rclone-offsite` field `drive_conf` through its own ExternalSecret, and
+counts against the same 6 GiB folder budget. Its alerts here are
+`OffsiteWorldBackup*`; they stay silent until that CronJob exists unsuspended.
+
 **Restoring from an off-site copy.** Assemble a config on your own machine from
 the password manager's copy of `kv/rclone-offsite` (`drive_conf`, `b2_conf`),
 then `rclone copyto offsite-drive-crypt:db/prd/<name> .` or

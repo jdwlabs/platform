@@ -6,7 +6,7 @@
 # script depends on: listing, sizes, exit code 3 for a missing directory,
 # copyto, deletefile and `about`.
 #
-# Needs docker and yq. Not wired into CI: the workflow files are a gated path.
+# Run as `bash tests/offsite-sync/run.sh`. Needs docker and yq. Not wired into CI: the workflow files are a gated path.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"

@@ -108,3 +108,39 @@ spec:
               Drive reports {{ $value | humanize1024 }}B free. Uploads are refused below 4 GiB free after the copy, so
               the off-site Drive copy stops soon; free space or reduce DRIVE_DB_KEEP.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+    # The world archive copy is a separate producer in the jdwillmsen tenant's
+    # chart, rendered only when its offsite flag is on. Disabled, the CronJob
+    # does not exist, so these rules gate on it existing and being unsuspended
+    # rather than on a deletion they could not tell from "never enabled".
+    - name: offsite-world-expectations
+      rules:
+        - alert: OffsiteWorldBackupProducerAbsent
+          expr: |
+            absent(backup_last_success_timestamp_seconds{backup_job="minecraft-fwb-prd-backup-offsite"})
+            and on () (kube_cronjob_spec_suspend{namespace="jdwillmsen-prd", cronjob="minecraft-fwb-prd-backup-offsite"} == 0)
+          for: 1h
+          labels:
+            severity: critical
+            namespace: jdwillmsen-prd
+          annotations:
+            summary: "No freshness signal exists for the off-site world archive copy"
+            description: >-
+              The world off-site CronJob exists and is enabled but nothing publishes freshness for it. Check the
+              minecraft-fwb-prd-backup-offsite-exporter Deployment and ServiceMonitor.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+        - alert: OffsiteWorldBackupArtifactMissing
+          expr: |
+            (count(backup_last_success_timestamp_seconds{backup_job="minecraft-fwb-prd-backup-offsite"} > 0) or vector(0)) < 1
+            and on () (kube_cronjob_spec_suspend{namespace="jdwillmsen-prd", cronjob="minecraft-fwb-prd-backup-offsite"} == 0)
+          for: 1d
+          labels:
+            severity: critical
+            namespace: jdwillmsen-prd
+          annotations:
+            summary: "No world archive has been verified off-site"
+            description: >-
+              The world off-site copy is enabled but has never verified an archive on Drive. Read the last
+              minecraft-fwb-prd-backup-offsite Job's logs: a refused upload and a bad credential both look like this.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"

@@ -107,3 +107,45 @@ tests:
               summary: "The B2 off-site copy is at 90% of its size budget"
               description: "B2 holds 6.985GiB against the 8 GB budget. Uploads are refused at the budget; shorten the monthly lifecycle rule or check whether the dumps outgrew the plan."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: world copy absent while the chart flag is off -- silent
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '1+0x2000'
+    alert_rule_test:
+      - {eval_time: 1d, alertname: OffsiteWorldBackupProducerAbsent, exp_alerts: []}
+      - {eval_time: 1d, alertname: OffsiteWorldBackupArtifactMissing, exp_alerts: []}
+
+  - interval: 1m
+    name: world copy enabled and never verified -- both page
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="minecraft-fwb-prd-backup-offsite"}'
+        values: '0+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="minecraft-fwb-prd-backup-offsite",artifact="world"}'
+        values: '0+0x3000'
+    alert_rule_test:
+      - {eval_time: 90m, alertname: OffsiteWorldBackupProducerAbsent, exp_alerts: []}
+      - eval_time: 26h
+        alertname: OffsiteWorldBackupArtifactMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: jdwillmsen-prd}
+            exp_annotations:
+              summary: "No world archive has been verified off-site"
+              description: "The world off-site copy is enabled but has never verified an archive on Drive. Read the last minecraft-fwb-prd-backup-offsite Job's logs: a refused upload and a bad credential both look like this."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: world copy enabled with no exporter -- producer absent pages
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="minecraft-fwb-prd-backup-offsite"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OffsiteWorldBackupProducerAbsent
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: jdwillmsen-prd, backup_job: minecraft-fwb-prd-backup-offsite}
+            exp_annotations:
+              summary: "No freshness signal exists for the off-site world archive copy"
+              description: "The world off-site CronJob exists and is enabled but nothing publishes freshness for it. Check the minecraft-fwb-prd-backup-offsite-exporter Deployment and ServiceMonitor."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
