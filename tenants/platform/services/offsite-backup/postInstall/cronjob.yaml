@@ -18,9 +18,13 @@ spec:
   # exporter's replicas together, after the secrets exist and the rclone-offsite
   # ExternalSecret is Synced (docs/OPERATIONS.md, "Off-site backups").
   suspend: true
-  # 03:15 clears both dump jobs (minute 0 and 30 of every sixth hour) by more
-  # than the longest dump has taken, so the newest dumps are final.
-  schedule: "15 3 * * *"
+  # Twice a day, 15 minutes after the dump jobs have finished (they start at
+  # minute 0 and 30 of every sixth hour). Once a day would sit exactly on the
+  # generic CronJobHasNotSucceededRecently threshold of 24h, and any run longer
+  # than its one-hour `for` would page; a second run, which finds nothing to
+  # copy, keeps the threshold at two intervals. The off-site dump is therefore
+  # at most 12h older than the primary one.
+  schedule: "15 3,15 * * *"
   timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
@@ -123,8 +127,9 @@ spec:
                   value: "52428800"
                 - name: MIN_BYTES_LITELLM
                   value: "5242880"
-                # Daily run plus a dump up to 6h old when it is picked, plus
-                # slack for one failed day before the stale alert's own 30m.
+                # A 12h cadence plus a dump up to 6h old when it is picked, plus
+                # a day of slack for one failed day before the stale alert's
+                # own 30m.
                 - name: DRIVE_MAX_AGE_SECONDS
                   value: "129600"
                 # The newest weekly copy is 6 to 7.25 days apart, plus the same
