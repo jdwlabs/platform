@@ -33,14 +33,21 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["backups"]
     verbs: ["list"]
+  # The data check runs as a Job rather than an exec into the throwaway pod,
+  # so the Role needs no pods/exec. Pods are listed only to read that Job's log.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    resourceNames: ["restore-test-non-check"]
+    verbs: ["get", "list", "watch", "delete"]
   - apiGroups: [""]
     resources: ["pods"]
-    resourceNames: ["restore-test-non-1"]
-    verbs: ["get"]
+    verbs: ["get", "list"]
   - apiGroups: [""]
-    resources: ["pods/exec"]
-    resourceNames: ["restore-test-non-1"]
-    verbs: ["create"]
+    resources: ["pods/log"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -98,6 +105,7 @@ spec:
                   cpu: 50m
                   memory: 64Mi
                 limits:
+                  cpu: 200m
                   memory: 256Mi
               env:
                 - name: HOME
@@ -157,6 +165,7 @@ spec:
                   CLASS=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.spec.storage.storageClass}')
 
                   cleanup() {
+                    kubectl -n "$NS" delete job "$TEST-check" --ignore-not-found --wait=false || true
                     kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=false || true
                   }
                   trap cleanup EXIT
@@ -174,6 +183,8 @@ spec:
                     namespace: $NS
                   spec:
                     instances: 1
+                    # Lets the check Job log in; the throwaway is deleted at the end.
+                    enableSuperuserAccess: true
                     imageName: $IMAGE
                     storage:
                       size: $SIZE
@@ -202,22 +213,70 @@ spec:
                   ELAPSED=$(( $(date +%s) - START ))
                   echo "restore to Ready took ${ELAPSED}s"
 
-                  PSQL="kubectl -n $NS exec $TEST-1 -c postgres -- psql -U postgres -d $CHECK_DB -Atc"
-                  # Statistics are reset by recovery, so n_live_tup says nothing
-                  # here. The catalog and the size on disk survive it.
-                  TABLES=$($PSQL "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema')")
-                  BYTES=$($PSQL "SELECT pg_database_size(current_database())")
+                  # The check runs in a Job so this pod needs no exec rights. It
+                  # logs in as the throwaway's superuser. Statistics are reset by
+                  # recovery, so n_live_tup says nothing; the catalog and the
+                  # size on disk survive it.
+                  kubectl -n "$NS" delete job "$TEST-check" --ignore-not-found --wait=true --timeout=60s
+                  kubectl -n "$NS" apply -f - <<YAML
+                  apiVersion: batch/v1
+                  kind: Job
+                  metadata:
+                    name: $TEST-check
+                    namespace: $NS
+                  spec:
+                    backoffLimit: 0
+                    activeDeadlineSeconds: 300
+                    template:
+                      spec:
+                        restartPolicy: Never
+                        automountServiceAccountToken: false
+                        securityContext:
+                          runAsNonRoot: true
+                          runAsUser: 999
+                          seccompProfile:
+                            type: RuntimeDefault
+                        containers:
+                          - name: psql
+                            image: postgres:17@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
+                            securityContext:
+                              allowPrivilegeEscalation: false
+                              readOnlyRootFilesystem: true
+                              capabilities:
+                                drop: ["ALL"]
+                            resources:
+                              requests:
+                                cpu: 50m
+                                memory: 64Mi
+                              limits:
+                                cpu: 200m
+                                memory: 128Mi
+                            env:
+                              - name: PGHOST
+                                value: $TEST-rw
+                              - name: PGUSER
+                                value: postgres
+                              - name: PGDATABASE
+                                value: $CHECK_DB
+                              - name: PGPASSWORD
+                                valueFrom:
+                                  secretKeyRef:
+                                    name: $TEST-superuser
+                                    key: password
+                            command: ["psql", "-Atc", "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema')) || ' ' || pg_database_size(current_database())"]
+                  YAML
+                  kubectl -n "$NS" wait --for=condition=complete "job/$TEST-check" --timeout=300s
+                  RESULT=$(kubectl -n "$NS" logs "job/$TEST-check" | tail -1)
+                  TABLES=${RESULT% *}
+                  BYTES=${RESULT#* }
                   for v in "$TABLES" "$BYTES"; do
-                    case "$v" in ''|*[!0-9]*) echo "FAIL: unreadable check value '$v'" >&2; exit 1 ;; esac
+                    case "$v" in ''|*[!0-9]*) echo "FAIL: unreadable check result '$RESULT'" >&2; exit 1 ;; esac
                   done
                   echo "restored $CHECK_DB: $TABLES tables, $BYTES bytes (floor $MIN_DB_BYTES)"
                   if [ "$TABLES" -eq 0 ] || [ "$BYTES" -lt "$MIN_DB_BYTES" ]; then
                     echo "FAIL: restored $CHECK_DB is empty or far smaller than expected" >&2
                     exit 1
                   fi
-                  # Informational: how recent the replayed data is. Not a gate,
-                  # since an idle database can legitimately be old.
-                  $PSQL "SELECT 'last replayed transaction: ' || COALESCE(pg_last_xact_replay_timestamp()::text, 'unavailable')" || true
           volumes:
             - name: tmp
               emptyDir: {}
