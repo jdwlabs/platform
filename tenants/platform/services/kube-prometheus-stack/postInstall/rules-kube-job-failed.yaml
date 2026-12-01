@@ -13,19 +13,23 @@ spec:
     #
     # The alert keeps its name, severity and `for:` so routing and anything
     # matching on it are unchanged. The only difference: a failed Job owned by
-    # a CronJob stops firing once that CronJob has succeeded since the failed
-    # Job started. Standalone Jobs, and CronJob Jobs with no later success,
-    # fire exactly as before.
+    # a CronJob stops firing once a Job of the same CronJob that started after
+    # it has completed successfully. Standalone Jobs, and CronJob Jobs with no
+    # later success, fire exactly as before.
     #
-    # The comparison is against the failed Job's start time because
-    # kube-state-metrics exposes no failure time. With overlapping runs
-    # (concurrencyPolicy: Allow), an older run succeeding after a newer one
-    # started would suppress the newer one's failure. Every CronJob in the
-    # cluster forbids overlap, and CronJobLastRunDidNotSucceed still catches a CronJob
-    # whose latest run is failing.
+    # Start times are compared, not the CronJob's lastSuccessfulTime, because
+    # a Job made with `kubectl create job --from=cronjob/...` ignores
+    # concurrencyPolicy: a scheduled run that started earlier and finished
+    # later would otherwise silence the manual run's failure.
     #
-    # A Job missing its start time or owner series is never suppressed: every
-    # gap in the join falls back to firing.
+    # Every gap in the join falls back to firing: a failed Job missing its
+    # start time or owner series, a CronJob that has never succeeded, or one
+    # whose successful Jobs were already cleaned up.
+    #
+    # Known trade-off: a CronJob scheduled more often than every 15 minutes
+    # that fails intermittently clears each failure before `for:` elapses, so
+    # alternating failures no longer page here. A run of consecutive failures
+    # still does, and CronJobLastRunDidNotSucceed covers a failing latest run.
     - name: kubernetes-apps-jobs
       rules:
         - alert: KubeJobFailed
@@ -42,10 +46,15 @@ spec:
               )
               < on (namespace, owner_name) group_left
               max by (namespace, owner_name) (
-                label_replace(
-                  kube_cronjob_status_last_successful_time{job="kube-state-metrics"},
-                  "owner_name", "$1", "cronjob", "(.+)"
+                (
+                  max by (namespace, job_name) (kube_job_status_start_time{job="kube-state-metrics"})
+                  * on (namespace, job_name) group_left (owner_name)
+                  max by (namespace, job_name, owner_name) (
+                    kube_job_owner{job="kube-state-metrics", owner_kind="CronJob", owner_is_controller="true"}
+                  )
                 )
+                and on (namespace, job_name)
+                (kube_job_complete{job="kube-state-metrics", condition="true"} > 0)
               )
             )
           for: 15m
@@ -53,5 +62,5 @@ spec:
             severity: warning
           annotations:
             summary: Job failed to complete.
-            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete. A later successful run of its CronJob clears this; otherwise delete the Job after investigation."
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
