@@ -31,7 +31,14 @@ func validateOffsiteDriveConf(s string) error {
 	if rclone.InspectRemote(s, "offsite-drive") != rclone.OwnClient {
 		return fmt.Errorf("[offsite-drive] needs both client_id and client_secret of your own OAuth client")
 	}
-	return validateCrypt(s, "offsite-drive-crypt", "offsite-drive:")
+	// drive.file is what keeps the cluster's token away from the rest of the
+	// Drive; the config line is not the limit (the token's own scope is, set
+	// when it was authorized), but a block that does not even claim it was
+	// made the wrong way.
+	if rclone.Value(s, "offsite-drive", "scope") != "drive.file" {
+		return fmt.Errorf("[offsite-drive] needs scope = drive.file")
+	}
+	return validateCrypt(s, "offsite-drive-crypt", "offsite-drive:jdwlabs-offsite")
 }
 
 // validateOffsiteB2Conf checks the B2 half. directory_name_encryption must be
@@ -59,8 +66,10 @@ func validateCrypt(s, name, remotePrefix string) error {
 	if rclone.Value(s, name, "type") != "crypt" {
 		return fmt.Errorf("[%s] is missing or not type = crypt", name)
 	}
-	if !strings.HasPrefix(rclone.Value(s, name, "remote"), remotePrefix) {
-		return fmt.Errorf("[%s] remote must start with %s", name, remotePrefix)
+	// Exact, not a prefix: the size guard measures a fixed folder, and a crypt
+	// pointed anywhere else would be measured as empty and never refuse.
+	if rclone.Value(s, name, "remote") != remotePrefix {
+		return fmt.Errorf("[%s] remote must be exactly %s", name, remotePrefix)
 	}
 	// password2 is the salt; without it the key is weaker and a later addition
 	// would make every existing object unreadable.

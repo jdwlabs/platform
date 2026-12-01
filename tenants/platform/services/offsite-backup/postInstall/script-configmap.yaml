@@ -155,7 +155,7 @@ data:
       newest="$(printf '%s\n' "$wanted" | tail -n 1)"
       sb="$(size_of "$src" "$newest")"
       rb="$(size_of "$dest" "$newest")" || { fail "drive/$db: cannot list $dest"; return 1; }
-      if [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
+      if ! num "$sb" || ! num "$rb" || [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
         fail "drive/$db: $newest is '$sb' bytes at the source but '$rb' off-site (floor $floor)"
         return 1
       fi
@@ -164,17 +164,23 @@ data:
       # Expiry is permanent and named per file inside this one folder: nothing
       # here can reach the primary dumps or anything else on the account, and a
       # trashed copy would keep counting against the quota for 30 days.
-      held="$(names "$dest" "$prefix-*.sql.gz")" || { fail "drive/$db: cannot list $dest"; return 1; }
-      keep=" $(echo $wanted) "
-      for n in $held; do
-        case "$keep" in
-          *" $n "*) ;;
-          *) rclone deletefile "$dest/$n" --drive-use-trash=false \
-               || { fail "drive/$db: could not delete expired $n"; return 1; } ;;
-        esac
-      done
+      # Only files older than the oldest wanted copy, and only when the source
+      # still holds a full set: a source that shrank (retention, an operator, an
+      # attacker) must not cost the off-site copies that outlive it.
+      count="$(printf '%s\n' "$wanted" | wc -l)"
+      if [ "$count" -ge "$DRIVE_DB_KEEP" ]; then
+        oldest="$(printf '%s\n' "$wanted" | head -n 1)"
+        held="$(names "$dest" "$prefix-*.sql.gz")" || { fail "drive/$db: cannot list $dest"; return 1; }
+        for n in $held; do
+          [ "$n" != "$oldest" ] || continue
+          first="$(printf '%s\n%s\n' "$n" "$oldest" | sort | head -n 1)"
+          [ "$first" = "$n" ] || continue
+          rclone deletefile "$dest/$n" --drive-use-trash=false \
+            || { fail "drive/$db: could not delete expired $n"; return 1; }
+        done
+      fi
 
-      prom "drive-$db" "$ts" "$rb" "$DRIVE_MAX_AGE_SECONDS" "$floor" >> "$RESULT_DIR/drive.prom"
+      prom "drive-$db" "$ts" "$rb" "$DRIVE_MAX_AGE_SECONDS" "$floor" > "$RESULT_DIR/drive-$db.prom"
       note "drive/$db: $newest verified off-site, $rb bytes"
     }
 
@@ -188,8 +194,8 @@ data:
     # $1 db, $2 source dir, $3 prefix, $4 floor
     b2_db() {
       db="$1"; src="$2"; prefix="$3"; floor="$4"
-      newest="$(names "$src" "$prefix-*.sql.gz" | tail -n 1)" \
-        || { fail "b2/$db: cannot list $src"; return 1; }
+      all="$(names "$src" "$prefix-*.sql.gz")" || { fail "b2/$db: cannot list $src"; return 1; }
+      newest="$(printf '%s\n' "$all" | tail -n 1)"
       [ -n "$newest" ] || { fail "b2/$db: no dump found in $src"; return 1; }
       sb="$(size_of "$src" "$newest")"
       num "$sb" || { fail "b2/$db: source size of $newest is '$sb'"; return 1; }
@@ -200,8 +206,8 @@ data:
           monthly) every=$((B2_MONTHLY_DAYS * 86400)) ;;
         esac
         dest="$B2_CRYPT/$tier/$db"
-        last="$(names "$dest" "$prefix-*.sql.gz" | tail -n 1)" \
-          || { fail "b2/$db/$tier: cannot list $dest"; return 1; }
+        held="$(names "$dest" "$prefix-*.sql.gz")" || { fail "b2/$db/$tier: cannot list $dest"; return 1; }
+        last="$(printf '%s\n' "$held" | tail -n 1)"
         due=1
         if [ -n "$last" ]; then
           lts="$(stamp_epoch "$last")" || { fail "b2/$db/$tier: cannot read a stamp from $last"; return 1; }
@@ -218,7 +224,7 @@ data:
           rclone copyto "$src/$newest" "$dest/$newest" --transfers 1 \
             || { fail "b2/$db/$tier: copy of $newest failed"; return 1; }
           rb="$(size_of "$dest" "$newest")" || { fail "b2/$db/$tier: cannot list $dest"; return 1; }
-          if [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
+          if ! num "$rb" || [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
             fail "b2/$db/$tier: $newest is '$sb' bytes at the source but '$rb' off-site (floor $floor)"
             return 1
           fi
@@ -228,20 +234,22 @@ data:
 
       # Freshness is read back from what is stored, so a run that was not due
       # still reports, and a run that failed leaves the last good value to age.
-      last="$(names "$B2_CRYPT/weekly/$db" "$prefix-*.sql.gz" | tail -n 1)"
+      held="$(names "$B2_CRYPT/weekly/$db" "$prefix-*.sql.gz")" || { fail "b2/$db: cannot list weekly"; return 1; }
+      last="$(printf '%s\n' "$held" | tail -n 1)"
       [ -n "$last" ] || { fail "b2/$db: nothing stored under weekly"; return 1; }
       rb="$(size_of "$B2_CRYPT/weekly/$db" "$last")"
-      ts="$(stamp_epoch "$last")"
+      ts="$(stamp_epoch "$last")" || { fail "b2/$db: cannot read a stamp from $last"; return 1; }
       if ! num "$rb" || [ "$rb" -lt "$floor" ]; then
         fail "b2/$db: newest weekly copy $last is '$rb' bytes (floor $floor)"
         return 1
       fi
-      prom "b2-$db" "$ts" "$rb" "$B2_MAX_AGE_SECONDS" "$floor" >> "$RESULT_DIR/b2.prom"
+      prom "b2-$db" "$ts" "$rb" "$B2_MAX_AGE_SECONDS" "$floor" > "$RESULT_DIR/b2-$db.prom"
     }
 
-    # A destination's files are only produced if it verified, so a stale one is
-    # never mistaken for this run's result.
-    rm -f "$RESULT_DIR"/drive.prom "$RESULT_DIR"/b2.prom "$RESULT_DIR"/drive.gauges "$RESULT_DIR"/b2.gauges
+    # One file per artifact, written only when that artifact verified, so a stale
+    # one is never mistaken for this run's result and one database failing cannot
+    # erase the other's last good value.
+    rm -f "$RESULT_DIR"/*.prom "$RESULT_DIR"/*.gauges
 
     # Failures are already recorded by fail(); carrying on is the point, so the
     # other destination and the other database still get their turn.

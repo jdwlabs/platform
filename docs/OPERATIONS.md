@@ -338,8 +338,8 @@ rclone-offsite` reads `SecretSynced`:
    kubectl -n database get configmap offsite-sync-metrics -o jsonpath='{.data}'
    ```
 
-   Four `verified off-site` lines in `sync` and four artifacts in the metrics
-   are the finished state.
+   Six `verified off-site` lines in `sync` (two Drive, four B2 on a first run)
+   and four artifacts in the metrics are the finished state.
 
 **World archives.** The newest two FWB world archives go to the same Drive
 folder (`world/`) from a CronJob in the minecraft-fwb chart, not from here:
@@ -349,12 +349,17 @@ can mount. It ships off (`backup.offsite.enabled: false`), reads the same
 counts against the same 6 GiB folder budget. Its alerts here are
 `OffsiteWorldBackup*`; they stay silent until that CronJob exists unsuspended.
 
-**Restoring from an off-site copy.** Assemble a config on your own machine from
-the password manager's copy of `kv/rclone-offsite` (`drive_conf`, `b2_conf`),
-then `rclone copyto offsite-drive-crypt:db/prd/<name> .` or
-`offsite-b2-crypt:weekly/prd/<name> .`, and continue with
-[RESTORE.md](RESTORE.md) from the dump. The B2 key is write-only: reading B2
-needs the owner's own B2 login or a read key made for the occasion.
+**Restoring from an off-site copy.** Both configs are attached to the
+password manager entry `jdwlabs offsite backup crypt`
+(OFFSITE-BACKUP-SETUP.md, section 3). Write them out on your own machine and
+fetch with `rclone copyto offsite-drive-crypt:db/prd/<name> ./<name>` or
+`offsite-b2-crypt:weekly/prd/<name> ./<name>`, then continue with
+[RESTORE.md](RESTORE.md). The Drive token only sees files its own OAuth client
+wrote, so restore with that same client or with `scope = drive`. From paper
+alone the store settings are written on the sheet, and the B2 crypt must be
+configured with `directory_name_encryption = false` or `weekly/` will not
+decode. The B2 key is write-only: reading B2 needs your own B2 login or a read
+key made for the occasion.
 
 **Alerts.** The stale, empty and size-floor alerts are the generic ones in
 `rules-job-freshness.yaml`, per artifact (`drive-prd`, `drive-litellm`,

@@ -101,4 +101,9 @@ check "a low-free-space Drive upload is refused" "$(grep -c 'leaves less than' "
 WEEKLY=0 B2_BUDGET=100 run
 check "an over-budget B2 upload is refused" "$(grep -c 'b2: .*exceeds the 100 byte budget' "$WORK/data/result/failed")" 1
 check "b2 is untouched by the refusal" "$(count b2)" 4
+# A source that shrank to one dump must not cost the off-site copies.
+for f in "$SRC"/prd-*.sql.gz; do case "$f" in *20261130T120001Z*) ;; *) rm -f "$f" ;; esac; done
+before="$(rc lsf offsite-drive-crypt:db/prd | wc -l | tr -d ' ')"
+run
+check "a shrunken source deletes nothing off-site" "$(rc lsf offsite-drive-crypt:db/prd | wc -l | tr -d ' ')" "$before"
 echo "all offsite-sync checks passed"

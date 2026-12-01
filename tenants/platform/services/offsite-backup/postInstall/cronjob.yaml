@@ -33,7 +33,7 @@ spec:
     spec:
       # A finished Job is cleaned after a day so one old failure cannot pin
       # kube_job_failed while later runs succeed.
-      ttlSecondsAfterFinished: 172800
+      ttlSecondsAfterFinished: 86400
       # One retry, not more: a rerun repeats the same guards, and a run that
       # keeps failing should be visible rather than retried into quota use.
       backoffLimit: 1
@@ -74,6 +74,8 @@ spec:
                   value: /tmp/rclone.conf
                 - name: RESULT_DIR
                   value: /result
+                - name: HOME
+                  value: /tmp
                 # Streaming transfers: bounded chunk buffers rather than the
                 # defaults (B2 would buffer 96Mi x 4), so the memory limit is
                 # not what decides whether a large dump gets copied.
@@ -141,7 +143,12 @@ spec:
                 - -c
                 - |
                   set -eu
-                  cat /rclone-gdrive/rclone.conf /rclone-offsite/drive.conf /rclone-offsite/b2.conf > "$RCLONE_CONFIG"
+                  # A trailing newline per file: one without would fuse the next
+                  # file's [section] header onto its last line.
+                  for f in /rclone-gdrive/rclone.conf /rclone-offsite/drive.conf /rclone-offsite/b2.conf; do
+                    cat "$f"
+                    echo
+                  done > "$RCLONE_CONFIG"
                   exec /scripts/offsite-sync.sh
               securityContext:
                 allowPrivilegeEscalation: false
@@ -165,8 +172,8 @@ spec:
           containers:
             # Publishes the job-output freshness contract
             # (docs/observability/JOB-OUTPUT-FRESHNESS.md). One ConfigMap key
-            # per destination, patched only for a destination that verified, so
-            # a failing one keeps its last good value and ages into the stale
+            # per artifact, patched only for an artifact that verified, so a
+            # failing one keeps its last good value and ages into the stale
             # alert instead of being overwritten or silenced.
             - name: publish
               image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
@@ -191,17 +198,17 @@ spec:
                   # rather than being published.
                   LINE='^[a-z_]+\{([a-z_]+="[A-Za-z0-9_-]+")(,[a-z_]+="[A-Za-z0-9_-]+")*\} [0-9]+$'
                   patch='{"data":{}}'
-                  for dest in drive b2; do
-                    : > "/tmp/$dest.out"
-                    for f in "/result/$dest.prom" "/result/$dest.gauges"; do
-                      [ -s "$f" ] && cat "$f" >> "/tmp/$dest.out"
-                    done
-                    [ -s "/tmp/$dest.out" ] || continue
-                    if grep -Ev "$LINE" "/tmp/$dest.out" >&2; then
-                      echo "FATAL: unparseable $dest metrics above; not publishing" >&2
+                  for f in /result/*.prom /result/*.gauges; do
+                    [ -s "$f" ] || continue
+                    if grep -Ev "$LINE" "$f" >&2; then
+                      echo "FATAL: unparseable metrics in $f above; not publishing" >&2
                       exit 1
                     fi
-                    patch="$(jq -c --arg k "$dest.prom" --rawfile v "/tmp/$dest.out" '.data[$k] = $v' <<< "$patch")"
+                    # One key per artifact: a database that failed this run
+                    # keeps its own last good value instead of being replaced.
+                    key="$(basename "$f")"
+                    case "$key" in *.gauges) key="${key%.gauges}-gauges.prom" ;; esac
+                    patch="$(jq -c --arg k "$key" --rawfile v "$f" '.data[$k] = $v' <<< "$patch")"
                   done
                   if [ "$patch" != '{"data":{}}' ]; then
                     kubectl get configmap "$METRICS_CM" -n database >/dev/null 2>&1 \
@@ -234,12 +241,20 @@ spec:
               configMap:
                 name: offsite-sync-script
                 defaultMode: 0555
+            # In memory: /tmp holds the merged rclone config, i.e. the crypt
+            # passwords, the B2 key and the Drive refresh token.
             - name: tmp
-              emptyDir: {}
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
             - name: result
-              emptyDir: {}
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
             - name: publish-tmp
-              emptyDir: {}
+              emptyDir:
+                medium: Memory
+                sizeLimit: 8Mi
             - name: api-token
               projected:
                 sources:

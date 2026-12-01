@@ -45,6 +45,8 @@ func TestValidateOffsiteDriveConf(t *testing.T) {
 		"no refresh":    func(s string) string { return strings.ReplaceAll(s, `,"refresh_token":"r"`, "") },
 		"no salt":       func(s string) string { return strings.ReplaceAll(s, "password2 = p2\n", "") },
 		"plain remote":  func(s string) string { return strings.ReplaceAll(s, "type = crypt", "type = alias") },
+		"other folder":  func(s string) string { return strings.ReplaceAll(s, "jdwlabs-offsite", "elsewhere") },
+		"full scope":    func(s string) string { return strings.ReplaceAll(s, "scope = drive.file", "scope = drive") },
 		"wrong wrapped": func(s string) string { return strings.ReplaceAll(s, "remote = offsite-drive:", "remote = gdrive:") },
 	} {
 		if err := validateOffsiteDriveConf(mutate(validOffsiteDrive)); err == nil {
