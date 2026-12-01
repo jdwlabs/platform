@@ -1,0 +1,154 @@
+# Unit tests for the CronJob-aware KubeJobFailed that replaces the chart's.
+#
+# The chart's rule fired for as long as a failed Job object existed, so one
+# transient failure of a CronJob kept paging after every later run succeeded.
+# These pin both halves: a real failure still fires, and a later success of
+# the same CronJob clears it with no Job deleted.
+#
+# promtool starts time() at the Unix epoch, so start and success timestamps
+# below are small absolute numbers of seconds.
+rule_files:
+  - rules/kube-job-failed-rules.yaml
+evaluation_interval: 1m
+tests:
+  # A CronJob run fails at t=600 and nothing has succeeded since: fires.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",condition="true"}'
+        values: '1x40'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1"}'
+        values: '600x40'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",owner_kind="CronJob",owner_name="fwb-backup",owner_is_controller="true"}'
+        values: '1x40'
+      # Last success predates the failed run.
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '300x40'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: KubeJobFailed
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: KubeJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kube-state-metrics
+              namespace: jdwillmsen-prd
+              job_name: fwb-backup-1
+              condition: "true"
+            exp_annotations:
+              summary: Job failed to complete.
+              description: "Job jdwillmsen-prd/fwb-backup-1 failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+
+  # The incident: the failed Job lingers, a later run succeeds at t=1500
+  # (minute 25), and the alert resolves while the failed Job still exists.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",condition="true"}'
+        values: '1x60'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1"}'
+        values: '600x60'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",owner_kind="CronJob",owner_name="fwb-backup",owner_is_controller="true"}'
+        values: '1x60'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '300x24 1500x36'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: KubeJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kube-state-metrics
+              namespace: jdwillmsen-prd
+              job_name: fwb-backup-1
+              condition: "true"
+            exp_annotations:
+              summary: Job failed to complete.
+              description: "Job jdwillmsen-prd/fwb-backup-1 failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+      - eval_time: 26m
+        alertname: KubeJobFailed
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: KubeJobFailed
+        exp_alerts: []
+
+  # A success of a different CronJob in the same namespace must not clear it.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",condition="true"}'
+        values: '1x40'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1"}'
+        values: '600x40'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-1",owner_kind="CronJob",owner_name="fwb-backup",owner_is_controller="true"}'
+        values: '1x40'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '300x40'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-census"}'
+        values: '1500x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KubeJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kube-state-metrics
+              namespace: jdwillmsen-prd
+              job_name: fwb-backup-1
+              condition: "true"
+            exp_annotations:
+              summary: Job failed to complete.
+              description: "Job jdwillmsen-prd/fwb-backup-1 failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+
+  # A standalone Job has no CronJob owner, so nothing can clear it but
+  # deleting the Job — the chart's behaviour, kept on purpose.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-restore-manual",condition="true"}'
+        values: '1x40'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-restore-manual"}'
+        values: '600x40'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-restore-manual",owner_kind="<none>",owner_name="<none>",owner_is_controller="<none>"}'
+        values: '1x40'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '1500x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KubeJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kube-state-metrics
+              namespace: jdwillmsen-prd
+              job_name: fwb-restore-manual
+              condition: "true"
+            exp_annotations:
+              summary: Job failed to complete.
+              description: "Job jdwillmsen-prd/fwb-restore-manual failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+
+  # A CronJob Job whose start time series is missing is never suppressed.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-2",condition="true"}'
+        values: '1x40'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-2",owner_kind="CronJob",owner_name="fwb-backup",owner_is_controller="true"}'
+        values: '1x40'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '1500x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: KubeJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: kube-state-metrics
+              namespace: jdwillmsen-prd
+              job_name: fwb-backup-2
+              condition: "true"
+            exp_annotations:
+              summary: Job failed to complete.
+              description: "Job jdwillmsen-prd/fwb-backup-2 failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+              runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed

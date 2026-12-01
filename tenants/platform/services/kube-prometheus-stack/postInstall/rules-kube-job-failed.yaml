@@ -1,0 +1,57 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kube-job-failed-rules
+  namespace: monitoring
+spec:
+  groups:
+    # Replaces the chart's KubeJobFailed, disabled in values.yaml. That rule
+    # fires for as long as a failed Job object exists, and a CronJob keeps its
+    # failed Jobs for failedJobsHistoryLimit no matter how many later runs
+    # succeed — so one transient backup failure paged indefinitely, until the
+    # stale Jobs were deleted by hand.
+    #
+    # The alert keeps its name, severity and `for:` so routing and anything
+    # matching on it are unchanged. The only difference: a failed Job owned by
+    # a CronJob stops firing once that CronJob has succeeded since the failed
+    # Job started. Standalone Jobs, and CronJob Jobs with no later success,
+    # fire exactly as before.
+    #
+    # The comparison is against the failed Job's start time because
+    # kube-state-metrics exposes no failure time. With overlapping runs
+    # (concurrencyPolicy: Allow), an older run succeeding after a newer one
+    # started would suppress the newer one's failure. Every CronJob in the
+    # cluster forbids overlap, and CronJobLastRunDidNotSucceed still catches a CronJob
+    # whose latest run is failing.
+    #
+    # A Job missing its start time or owner series is never suppressed: every
+    # gap in the join falls back to firing.
+    - name: kubernetes-apps-jobs
+      rules:
+        - alert: KubeJobFailed
+          expr: |
+            kube_job_failed{job="kube-state-metrics"} > 0
+            unless on (namespace, job_name)
+            (
+              (
+                max by (namespace, job_name) (kube_job_status_start_time{job="kube-state-metrics"})
+                * on (namespace, job_name) group_left (owner_name)
+                max by (namespace, job_name, owner_name) (
+                  kube_job_owner{job="kube-state-metrics", owner_kind="CronJob", owner_is_controller="true"}
+                )
+              )
+              < on (namespace, owner_name) group_left
+              max by (namespace, owner_name) (
+                label_replace(
+                  kube_cronjob_status_last_successful_time{job="kube-state-metrics"},
+                  "owner_name", "$1", "cronjob", "(.+)"
+                )
+              )
+            )
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Job failed to complete.
+            description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete, and no later run of its CronJob (if any) has succeeded. Delete the Job after investigation, or let a later successful run clear it."
+            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
