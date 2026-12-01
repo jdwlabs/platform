@@ -97,7 +97,8 @@ tests:
 
   # A manual run made from the CronJob starts while a scheduled run is still
   # going; the scheduled run then succeeds and the manual one fails. The
-  # success started first, so it must not clear the manual failure.
+  # success started first, so it must not clear the manual failure, even though
+  # the CronJob's lastSuccessfulTime (minute 20) is after the manual start.
   - interval: 1m
     input_series:
       - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-sched"}'
@@ -112,6 +113,8 @@ tests:
         values: '700x60'
       - series: 'kube_job_owner{job="kube-state-metrics",namespace="jdwillmsen-prd",job_name="fwb-backup-manual",owner_kind="CronJob",owner_name="fwb-backup",owner_is_controller="true"}'
         values: '1x60'
+      - series: 'kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="jdwillmsen-prd",cronjob="fwb-backup"}'
+        values: '_x20 1200x40'
     alert_rule_test:
       - eval_time: 45m
         alertname: KubeJobFailed
