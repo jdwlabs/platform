@@ -1,0 +1,37 @@
+# Same shape as the DB dump jobs: the publish step writes its freshness numbers
+# into one named ConfigMap. `create` cannot be limited by name, so it is
+# granted alone; everything touching an existing object is scoped to the one
+# ConfigMap this job owns.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: offsite-sync
+  namespace: database
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: offsite-sync
+  namespace: database
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["offsite-sync-metrics"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: offsite-sync
+  namespace: database
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: offsite-sync
+subjects:
+  - kind: ServiceAccount
+    name: offsite-sync
+    namespace: database

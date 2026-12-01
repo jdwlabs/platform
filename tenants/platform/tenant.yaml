@@ -463,6 +463,17 @@ services:
     postInstall: false
     syncWave: 5
 
+  # Encrypted off-site copies of the DB dumps (Drive and B2). Ships suspended;
+  # see docs/OPERATIONS.md, "Off-site backups", before enabling.
+  - name: offsite-backup
+    chart: ""
+    repo: ""
+    revision: ""
+    namespace: database
+    rawManifests: true
+    postInstall: false
+    syncWave: 5
+
   # Wave 4: AI-SRE gateway database and cache
   - name: litellm-db
     chart: cluster

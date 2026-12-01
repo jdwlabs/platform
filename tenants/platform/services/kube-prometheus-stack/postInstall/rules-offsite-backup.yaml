@@ -1,0 +1,110 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: offsite-backup-rules
+  namespace: monitoring
+spec:
+  groups:
+    # Static expectations for the off-site copy. Staleness, empty and
+    # undersized artifacts are the generic rules in rules-job-freshness.yaml,
+    # fed by the gauges the job publishes per artifact; these cover the ways
+    # that machinery goes quiet instead.
+    #
+    # Every rule is gated on the CronJob being unsuspended. The job ships
+    # suspended until its secrets exist, and a rule that pages for something
+    # nobody has switched on teaches people to ignore this file. Enabling the
+    # CronJob arms all of them with no edit here.
+    - name: offsite-backup-expectations
+      rules:
+        # A suspended CronJob still exists, so this fires only when the object
+        # itself is gone (deleted, or its app pruned) -- including after it was
+        # enabled, which is the case the unsuspended gate on the other rules
+        # cannot see because deleting it removes the gate too.
+        - alert: OffsiteBackupCronJobAbsent
+          expr: absent(kube_cronjob_spec_suspend{namespace="database", cronjob="offsite-sync"})
+          for: 1h
+          labels:
+            severity: critical
+            namespace: database
+            cronjob: offsite-sync
+          annotations:
+            summary: "The off-site backup CronJob does not exist"
+            description: >-
+              database/offsite-sync is not in the cluster. It makes the encrypted Drive and B2 copies of the database
+              dumps. If it is being retired on purpose, delete this rule in the same change.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+        - alert: OffsiteBackupProducerAbsent
+          expr: |
+            absent(backup_last_success_timestamp_seconds{backup_job="offsite-sync"})
+            and on () (kube_cronjob_spec_suspend{namespace="database", cronjob="offsite-sync"} == 0)
+          for: 1h
+          labels:
+            severity: critical
+            namespace: database
+          annotations:
+            summary: "No freshness signal exists for the off-site backup"
+            description: >-
+              The off-site CronJob is enabled but nothing publishes backup_last_success_timestamp_seconds for
+              offsite-sync, so the stale and size alerts cannot fire for it. Check the offsite-sync-exporter Deployment
+              (replicas must be 1 once the CronJob is enabled).
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+        # Per artifact, not per job: the generic stale rule only sees an
+        # artifact that has reported, so a destination that has never worked
+        # (a revoked B2 key from day one) would leave its three siblings
+        # looking like a healthy producer. A placeholder reports 0 and is not
+        # counted. `or vector(0)` because count() of nothing is no series, and
+        # a rule that cannot see zero artifacts would stay quiet exactly when
+        # none of them exist.
+        - alert: OffsiteBackupArtifactMissing
+          expr: |
+            (
+              count(backup_last_success_timestamp_seconds{backup_job="offsite-sync", artifact=~"drive-prd|drive-litellm|b2-prd|b2-litellm"} > 0)
+              or vector(0)
+            ) < 4
+            and on () (kube_cronjob_spec_suspend{namespace="database", cronjob="offsite-sync"} == 0)
+          for: 1d
+          labels:
+            severity: critical
+            namespace: database
+          annotations:
+            summary: "An off-site copy has never been verified"
+            description: >-
+              Fewer than four of the expected off-site artifacts (drive-prd, drive-litellm, b2-prd, b2-litellm) have a
+              verified copy. Read the last offsite-sync Job's logs: a refused upload and a bad credential both look like
+              this.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+        # The guard refuses an upload long before the remote is full, so these
+        # give the owner time to act rather than learn from a failed run. The
+        # figures repeat the CronJob's budgets: Drive 6 GiB, B2 8 GB.
+        - alert: OffsiteBackupB2BudgetNearlyUsed
+          expr: |
+            max(offsite_remote_used_bytes{remote="b2"}) > 7200000000
+            and on () (kube_cronjob_spec_suspend{namespace="database", cronjob="offsite-sync"} == 0)
+          for: 1h
+          labels:
+            severity: warning
+            namespace: database
+          annotations:
+            summary: "The B2 off-site copy is at 90% of its size budget"
+            description: >-
+              B2 holds {{ $value | humanize1024 }}B against the 8 GB budget. Uploads are refused at the budget; shorten the
+              monthly lifecycle rule or check whether the dumps outgrew the plan.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+        - alert: OffsiteBackupDriveFreeLow
+          expr: |
+            min(offsite_remote_free_bytes{remote="drive"}) < 6442450944
+            and on () (kube_cronjob_spec_suspend{namespace="database", cronjob="offsite-sync"} == 0)
+          for: 1h
+          labels:
+            severity: warning
+            namespace: database
+          annotations:
+            summary: "The Drive account has less than 6 GiB free"
+            description: >-
+              Drive reports {{ $value | humanize1024 }}B free. Uploads are refused below 4 GiB free after the copy, so
+              the off-site Drive copy stops soon; free space or reduce DRIVE_DB_KEEP.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
