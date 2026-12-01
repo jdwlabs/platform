@@ -26,9 +26,10 @@ spec:
     # start time or owner series, a CronJob that has never succeeded, or one
     # whose successful Jobs were already cleaned up.
     #
-    # Known trade-off: a CronJob scheduled more often than every 15 minutes
-    # that fails intermittently clears each failure before `for:` elapses, so
-    # alternating failures no longer page here. A run of consecutive failures
+    # Known trade-off: when a failure is followed by a successful run that
+    # completes within 15 minutes (any schedule of about 15 minutes or less),
+    # the failure clears before `for:` elapses, so alternating failures no
+    # longer page here. A run of consecutive failures
     # still does, and CronJobLastRunDidNotSucceed covers a failing latest run.
     - name: kubernetes-apps-jobs
       rules:
