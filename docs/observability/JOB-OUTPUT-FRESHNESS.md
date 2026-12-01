@@ -231,6 +231,19 @@ succeeded — already `CronJobNeverSucceeded`'s and
 threshold and page a second, redundant critical under a name that implies the
 backup ran fine and only reporting broke.
 
+The two database dumps carry the same escalation in
+`tenants/platform/services/kube-prometheus-stack/postInstall/rules-db-backup.yaml`
+— `PostgresBackupPlaceholderStuck` and `LitellmDbBackupPlaceholderStuck`
+(critical), placeholder state held past **26h** rather than a budget multiple:
+both dumps publish the same 8h budget on the same 6h schedule, so a full day is
+four runs that should each have published, and no ordinary gap reaches it. It
+does not join `kube_cronjob_status_last_successful_time` the way the rule above
+does. That join exists there so a producer that has never once succeeded pages
+only the CronJob rules that describe it; for these dumps a payload that never
+arrived is wrong whether the run never happened or happened without publishing,
+so the description names both causes instead of the rule withholding the page
+for one of them.
+
 **The `backup_state_reported = 0` leg remains fixture-only.** No live
 Prometheus has ever carried a sustained `backup_state_reported = 0` for this
 producer — by the time the exporter shipped, state had already been written,
