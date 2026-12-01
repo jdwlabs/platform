@@ -30,7 +30,9 @@ spec:
       # that actually helps, and each pod attempt below is already ~65s of
       # curl retries. Two extra pods keep the whole Job well inside one
       # schedule interval; an outage that outlasts all three still fails
-      # the Job and fires KubeJobFailed, which is the case worth a page.
+      # the Job. KubeJobFailed pages only if the next run fails as well: a
+      # later success clears the failed Job before the alert's `for:`, and
+      # one isolated blip is not worth a page.
       backoffLimit: 2
       # Pod attempts plus the job controller's backoff (10s, 20s) must never
       # spill into the next 15-minute slot, where concurrencyPolicy: Forbid
