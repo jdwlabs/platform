@@ -29,7 +29,7 @@ internet ──▶ router port-forward ──▶ HAProxy 192.168.1.199 ──▶
 Hostnames come from `kubectl get httproute -A -o json` cross-checked against
 the HTTPRoute manifests on `main`. Evidence is one unauthenticated
 `curl -s -o /dev/null -w '%{http_code}' -m8 https://<host>/`, taken
-2026-10-17, no credentials sent. The probe ran from the devbox, so it proves
+2026-12-02, no credentials sent. The probe ran from the devbox, so it proves
 the gateway's behaviour, not that the router forwards the name; reachability
 rests on the path in §1. Status is **OK** (exposure is intended and the auth
 is adequate) or **Follow-up** (see §5).
@@ -71,6 +71,7 @@ unauthenticated GET gets 401.
 | `pr-agent.jdwlabs.com` | `pr-review/pr-agent:3000`, `POST /api/v1/github_webhooks` only | GitHub webhook HMAC; fails closed when the secret is unset | 404 | OK: other paths and methods are gateway 404 |
 | `meowbot.{non,prd}.jdwlabs.com` | `meowbot:8080` | None at gateway | 404 | OK: nothing served at `/`; confirm any endpoint is meant to be public |
 | `fwb.prd.jdwlabs.com` | `jdwillmsen-prd/...-fwb-prd-map:8080` | None | 200 (HTML) | Follow-up: route not defined in this repo; confirm a public map is intended |
+| `crew.prd.jdwlabs.com` | `jdwillmsen-prd/crew-control:8080`, listed paths only | Public read-only console; `/v1/events`, `/v1/replay/positions`, `/v1/jobs`, `/v1/places` and `/v1/heatmap` need a session, as do alert ack and mute (by route definition, writes not probed) | 200 (HTML) | OK: public console is intended; `/v1/units/stream`, `/v1/insights`, `/v1/capacity` and `/v1/alerts` answer anonymously by design. Route not defined in this repo |
 
 ## 5. Open decisions
 
