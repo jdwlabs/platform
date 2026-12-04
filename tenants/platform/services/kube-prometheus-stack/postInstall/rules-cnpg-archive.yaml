@@ -1,0 +1,205 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cnpg-archive-rules
+  namespace: monitoring
+spec:
+  groups:
+    # WAL that cannot leave the volume is what takes a primary down, so these
+    # are not guarded by the barman-cloud series the way the archiver rules in
+    # rules-db-backup.yaml are: they must be live before archiving starts, and
+    # they read the instance's own files rather than the object store. With no
+    # ObjectStore the archive_command has nowhere to write and exits 0, so
+    # ready segments stay at zero and the backlog rule is quiet by itself; the
+    # day archiving starts and then stalls, it is already watching.
+    - name: cnpg-wal-backlog
+      rules:
+        # archive_timeout closes a segment every 5 minutes, so a healthy
+        # archiver keeps this near 0-2. 100 segments of 16MiB is about 1.6GiB:
+        # a third of LiteLLM's 5Gi volume, a tenth of prd's 16Gi.
+        - alert: CNPGWALArchiveBacklog
+          expr: max by (namespace, pod) (cnpg_collector_pg_wal_archive_status{value="ready"}) > 100
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.pod }} has {{ $value }} WAL segments waiting to be archived"
+            description: >-
+              The archiver is not keeping up or has stopped, and every waiting segment stays in pg_wal. Left alone the
+              volume fills and the primary stops taking writes. Read the plugin-barman sidecar's log and check the NAS
+              S3 endpoint, its certificate and the credentials (docs/OPERATIONS.md, WAL archive).
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        # Whatever is holding WAL, archive backlog or an inactive slot, the
+        # outcome is the same full volume. pg_wal shares the data volume (no
+        # walStorage) whose PVC CNPG names after the pod.
+        - alert: CNPGWALVolumeFilling
+          expr: |
+            label_replace(
+              max by (namespace, pod) (cnpg_collector_pg_wal{value="size"}),
+              "persistentvolumeclaim", "$1", "pod", "(.+)"
+            )
+            / on (namespace, persistentvolumeclaim) group_left()
+            max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes)
+            > 0.5
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "pg_wal on {{ $labels.pod }} uses {{ $value | humanizePercentage }} of its volume"
+            description: >-
+              pg_wal has held over half the volume for 10 minutes; a healthy instance keeps a few percent. Check
+              CNPGWALArchiveBacklog and CNPGReplicationSlotInactive first.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+    # Recoverability, not the archiver. pg_stat_archiver counts archive_command
+    # exits, and ContinuousArchiving mirrors that: prd shows thousands archived
+    # and none failed while no ObjectStore, plugin or base backup exists, so
+    # point-in-time restore has nothing to start from. Neither signal can say
+    # that. These read what a restore needs: a base backup, and its age, from
+    # the plugin's own series. The in-core collector series are deprecated for
+    # plugin backups, so presence of the cluster is read from cnpg_collector_up
+    # and a cluster is covered only if the plugin reports a recoverability point.
+    #
+    # Until a cluster's backups are enabled the first rule fires for it. That
+    # is the truth, not noise: it is the only signal that says the cluster
+    # cannot be restored to a point in time.
+    - name: cnpg-recoverability
+      rules:
+        - alert: CNPGNoBaseBackup
+          expr: |
+            max by (namespace, job) (cnpg_collector_up)
+            unless on (namespace, job)
+            max by (namespace, job) (barman_cloud_cloudnative_pg_io_first_recoverability_point > 0)
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "CNPG cluster {{ $labels.job }} has no base backup to restore from"
+            description: >-
+              No recoverability point is reported for this cluster, so a point-in-time restore is impossible whatever
+              the archiver counters say. Enable backups for it in its values.yaml (docs/OPERATIONS.md, WAL archive).
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        # Weekly schedule plus a day of slack.
+        - alert: CNPGBaseBackupStale
+          expr: |
+            (time() - max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)) > 8 * 86400
+            and on (namespace, job)
+            max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp) > 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The newest base backup of {{ $labels.job }} is {{ $value | humanizeDuration }} old"
+            description: >-
+              The weekly ScheduledBackup has not produced a base backup in over 8 days. WAL keeps archiving, but the
+              recovery window shrinks until the oldest base backup ages out of retention.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        - alert: CNPGBaseBackupFailed
+          expr: |
+            max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp)
+            > max by (namespace, job) (barman_cloud_cloudnative_pg_io_last_available_backup_timestamp)
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The latest base backup of {{ $labels.job }} failed"
+            description: >-
+              A base backup failed after the last successful one. Check `kubectl get backup` for the cluster and the
+              plugin-barman sidecar's log.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+    # The weekly restore into a throwaway cluster. kube-state-metrics describes
+    # the CronJob; the job fails unless a real restore completed and passed its
+    # checks. The generic CronJob rules exclude `-restore-test` jobs because
+    # their 24h budget would page a weekly job every day. Each is guarded by
+    # the plugin's series in the namespace, so a cluster without backups
+    # enabled is not asked to prove a restore (CNPGNoBaseBackup covers it). The
+    # exclusion means the job is unmonitored by the generic rules while backups
+    # are off, which is harmless: it does nothing then.
+    - name: cnpg-restore-test
+      rules:
+        # 8 days: weekly plus a day of slack.
+        - alert: CNPGRestoreTestStale
+          expr: |
+            (
+              (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~".+-restore-test"})) > 8 * 86400
+              or
+              (
+                (time() - max by (namespace, cronjob) (kube_cronjob_created{cronjob=~".+-restore-test"})) > 8 * 86400
+                unless on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              )
+            )
+            and on (namespace) count by (namespace) ({__name__=~"barman_cloud_cloudnative_pg_io_.+"})
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "No restore of {{ $labels.cronjob }}'s backups has passed in over 8 days"
+            description: >-
+              The point-in-time restore test last succeeded {{ $value | humanizeDuration }} ago, or never. Until it
+              passes, the backups are unproven. Read the newest `{{ $labels.cronjob }}` job's log.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        # A run is bounded at 70 minutes by activeDeadlineSeconds, so a run
+        # still unfinished 75 minutes after it was scheduled has failed, while
+        # a normal run in progress is younger than that and is not matched.
+        - alert: CNPGRestoreTestFailing
+          expr: |
+            (
+              (time() - max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob=~".+-restore-test"})) > 4500
+              and on (namespace, cronjob)
+              (
+                max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob=~".+-restore-test"})
+                > max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob=~".+-restore-test"})
+                or
+                max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob=~".+-restore-test"})
+                unless on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              )
+            )
+            and on (namespace) count by (namespace) ({__name__=~"barman_cloud_cloudnative_pg_io_.+"})
+          for: 30m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The latest restore test of {{ $labels.cronjob }} failed"
+            description: >-
+              The restore into a throwaway cluster failed or timed out. Recovery is unproven until a run passes.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        # Enabled backups with no restore test is unproven recovery; the
+        # staleness rule above cannot see a CronJob that does not exist.
+        - alert: CNPGRestoreTestMissing
+          expr: |
+            count by (namespace) ({__name__=~"barman_cloud_cloudnative_pg_io_.+"})
+            unless on (namespace) max by (namespace) (kube_cronjob_info{cronjob=~".+-restore-test"})
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "Backups are enabled in {{ $labels.namespace }} but no restore-test CronJob exists"
+            description: >-
+              The plugin reports metrics in this namespace and no `*-restore-test` CronJob is present, so nothing
+              proves the backups restore. Restore its manifest (postInstall/restore-test.yaml of the cluster's service).
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+        # The measured restore time, against the 60 minute recovery-time target.
+        - alert: CNPGRestoreTestSlow
+          expr: |
+            (
+              kube_job_status_completion_time{job_name=~".+-restore-test-.+"}
+              - on (namespace, job_name) kube_job_status_start_time{job_name=~".+-restore-test-.+"}
+            ) > 3600
+            and on (namespace, job_name)
+            (time() - kube_job_status_start_time{job_name=~".+-restore-test-.+"}) < 8 * 86400
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Restore test {{ $labels.job_name }} took {{ $value | humanizeDuration }}"
+            description: >-
+              The restore completed but took longer than the 60 minute recovery-time target. The database has grown or
+              the NAS is slower than when the target was set.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"

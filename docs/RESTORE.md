@@ -351,6 +351,51 @@ kubectl exec platform-postgresql-cluster-prd-1 -n database -c postgres -- \
 
 ---
 
+## Point-in-time restore from the WAL archive
+
+Applies to a cluster whose backups are enabled (OPERATIONS.md §3.3). It
+recovers into a **new** cluster beside the damaged one, so nothing is
+overwritten until you have looked at the result. The weekly restore test runs
+the same recipe without a target time.
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: litellm-restore          # any new name
+  namespace: ai-sre
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:16   # as the source's .status.image
+  storage:
+    size: 5Gi
+    storageClass: longhorn
+  bootstrap:
+    recovery:
+      source: origin
+      recoveryTarget:
+        # Omit recoveryTarget to replay to the end of the archive.
+        targetTime: "2026-12-01 09:30:00+00"
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: platform-litellm-db-cluster-backups
+          serverName: platform-litellm-db-cluster
+```
+
+Leave `plugins` off the recovered cluster: it must not archive into the
+source's path (CNPG refuses a non-empty archive, and bypassing that check
+overwrites the history you are restoring from). Apply it, wait for
+`kubectl -n ai-sre wait --for=condition=Ready cluster/litellm-restore`, check
+the data, then either point the applications at it or take a logical dump and
+restore that into the original with the sections above. Reset the `app`
+password as in Step 8. Delete the recovered cluster when done. The recovery
+window is `kubectl -n ai-sre get objectstore platform-litellm-db-cluster-backups -o jsonpath='{.status.serverRecoveryWindow}'`.
+
+---
+
 ## Quick reference checklist
 
 ```

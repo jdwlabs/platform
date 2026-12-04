@@ -256,10 +256,16 @@ be recreated.
 
 Two things look like more coverage than there is:
 
-- **`ContinuousArchiving=True` on the CNPG clusters is a false green.** No
-  `ObjectStore` or `ScheduledBackup` exists, so CNPG's `archive_command`
-  succeeds without archiving anything. No `Backup` object exists to recover a
-  `Cluster` from.
+- **`ContinuousArchiving=True` and the archiver counters prove nothing about
+  restorability.** Both report the exit status of `archive_command`. On prd,
+  2026-11-30: `pg_stat_archiver` shows thousands archived and none failed, yet
+  no `ObjectStore`, plugin entry, `ScheduledBackup` or `Backup` exists, so the
+  command has nowhere to send a segment, and the cluster reports no
+  recoverability point. The WAL files were not retained anywhere. The signal
+  that tells the truth is the base backup: `CNPGNoBaseBackup` fires while a
+  cluster has none, and `CNPGBaseBackupStale` / `CNPGBaseBackupFailed` watch
+  it afterwards. Archiver lag and failures are watched by `CNPGWALArchiveStale`
+  and `CNPGWALArchiveFailing`, and a backlog by `CNPGWALArchiveBacklog`.
 - **The barman-cloud plugin is installed but attached to no cluster.** The
   WAL-archiving alerts (`CNPGWALArchiveStale`, `CNPGWALArchiveFailing`,
   `CNPGWALVolumeUsageHigh`) are staged for it and stay inert until a cluster
@@ -453,6 +459,75 @@ without complaint.
 After the host returns, `kubectl uncordon <node>`, then confirm each cluster
 reports `1/1 Running` again and that `platform-vault-*` still has quorum.
 
+### 3.3 WAL archive and point-in-time restore
+
+Staged, off by default, for the three CNPG clusters: continuous WAL archiving
+(recovery point about 5 minutes) plus a weekly base backup, through the
+barman-cloud plugin to an S3 endpoint on the NAS, with a 14-day point-in-time
+window. Targets: RPO 5 minutes, RTO 30 to 60 minutes. The 6-hourly logical
+dumps stay as the copy that does not depend on the NAS. The endpoint is chosen
+by the Versity / Garage bake-off in `jdwlabs/infrastructure`
+(`scenarios/truenas-s3-bakeoff.md`); `endpointURL` in each cluster's values is
+a placeholder until it is decided.
+
+**Enabling a cluster is one line in git**: `backups.enabled: true` in its
+`values.yaml`, in the order `litellm-db`, `postgresql-cluster-non`,
+`postgresql-cluster-prd`, a week apart. The credentials, restore test and
+alerts are already in git; the prerequisites below are not.
+
+Before the line, per cluster:
+
+1. The S3 user and bucket exist on the NAS (bake-off runbook), and the key is
+   in Vault, written from files so it never reaches a shell history:
+   `vault kv put -mount=kv cnpg-litellm-s3 ACCESS_KEY_ID=@/dev/shm/ak ACCESS_SECRET_KEY=@/dev/shm/sk`,
+   then `shred -u /dev/shm/ak /dev/shm/sk`
+   (`cnpg-non-s3`, `cnpg-prd-s3` for the others). Seed each entry before the
+   cluster's staging PR merges: until it exists the `*-barman-s3`
+   ExternalSecret reports a sync error and the ArgoCD application shows
+   Degraded. No alert pages on that.
+2. `endpointURL` in the values is the real endpoint, and the certificate it
+   serves chains to the CA in `postInstall/s3-ca.yaml`.
+3. `CNPGWALArchiveBacklog` and `CNPGWALVolumeFilling` are loaded
+   (`kubectl -n monitoring get prometheusrule cnpg-archive-rules`). They are
+   live without the switch; check anyway.
+4. Enabling restarts the instances once to inject the sidecar (replicas first,
+   then a switchover on prd). Pick a quiet time.
+
+After the line, check in this order:
+
+```bash
+kubectl -n <ns> get objectstore,scheduledbackup
+kubectl -n <ns> get backup                       # the first one starts at once
+kubectl -n <ns> get cluster <name> -o jsonpath='{.status.firstRecoverabilityPoint}{"\n"}'
+```
+
+A recoverability point means a restore is possible. `CNPGNoBaseBackup`
+resolves within the hour. The restore-test CronJob (`litellm-db-restore-test`,
+`postgresql-cluster-non-restore-test`, `postgresql-cluster-prd-restore-test`) then runs on Sundays 03:00 UTC; trigger it once by hand to see it
+pass before the week is up:
+
+```bash
+kubectl -n ai-sre create job --from=cronjob/litellm-db-restore-test litellm-db-restore-test-manual-$(date +%s)
+```
+
+The restore test recovers the newest base backup plus WAL into a throwaway
+cluster (`litellm-restore-test` etc.), requires the application database to have
+tables and its expected size, and deletes it. It exits 0 without restoring while the cluster has no barman-cloud plugin
+entry, so only `CNPGNoBaseBackup` speaks for it then, and fails if the plugin
+is present but not the WAL archiver. Its alerts are `CNPGRestoreTestStale` (no
+pass in 8 days), `CNPGRestoreTestFailing`, `CNPGRestoreTestSlow` (over the 60
+minute target) and `CNPGRestoreTestMissing` (backups on, no CronJob).
+
+**Disable or roll back:** set `backups.enabled: false`. The plugin leaves the
+Cluster and the sidecar goes; objects already in the bucket stay until you
+delete them on the NAS. While it is off, `archive_command` succeeds without
+writing anywhere and the WAL is recycled, so re-enabling starts a new archive
+that is only restorable from its next base backup. `CNPGNoBaseBackup` returns,
+as it should.
+
+**Point-in-time restore** into a new cluster, with the recipe, is in
+[RESTORE.md](RESTORE.md#point-in-time-restore-from-the-wal-archive).
+
 ## 4. TLS certs
 
 **Force re-issue:**
@@ -539,6 +614,9 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 | `BackupArtifactBelowFloor` (critical) | The newest artifact is non-empty but smaller than the floor its producer publishes as `backup_min_artifact_bytes`. For the database dumps that means data is missing from it: a database dropped, or the wrong cluster dumped. Compare with the earlier dumps (`rclone lsl` from the `dump-fetch` pod in [RESTORE.md](RESTORE.md) Step 0) and read the job's `dump` container log. Lower the floor only if the database genuinely shrank. |
 | `PostgresBackupCronJobAbsent` / `LitellmDbBackupCronJobAbsent` (critical) | The CronJob that is the only backup of that cluster is suspended, deleted or was never created. Read from kube-state-metrics, so the job's exporter cannot hide it. Check `kubectl get cronjob -n database postgres-backup` (or `-n ai-sre litellm-db-backup`) and the `platform-postgres-backup` / `platform-litellm-db-backup` Applications. If the backup is being retired on purpose, delete the rule in the same change. |
 | `PostgresBackupProducerAbsent` / `LitellmDbBackupProducerAbsent` (critical) | Nothing publishes that job's freshness gauges, so its stale, empty and size-floor alerts cannot fire. Check the `<job>-exporter` Deployment, Service and ServiceMonitor in the job's namespace. Not evidence that backups are running: the exporter publishes whether or not they are. |
+| `CNPGWALArchiveBacklog` / `CNPGWALVolumeFilling` (critical) | WAL is piling up in `pg_wal`. Backlog: segments are ready but not archived; read the `plugin-barman` sidecar's log (`kubectl -n <ns> logs <pod> -c plugin-barman`) and check the endpoint, certificate and credentials. Volume: over half the data volume is `pg_wal`; if the backlog is empty, look for an inactive replication slot (`CNPGReplicationSlotInactive`). If it cannot be cleared before the volume fills, `backups.enabled: false` stops the archive attempts but not the retention: grow the volume first. |
+| `CNPGNoBaseBackup` / `CNPGBaseBackupStale` / `CNPGBaseBackupFailed` (warning) | No recoverability point exists, or the newest base backup is over 8 days old or failed. Archiver counters and `ContinuousArchiving` are not evidence either way (§3, Backups). `kubectl -n <ns> get backup`, then the failed Backup's `status.error`. |
+| `CNPGRestoreTestStale` / `CNPGRestoreTestFailing` / `CNPGRestoreTestMissing` (critical), `CNPGRestoreTestSlow` (warning) | The weekly restore into a throwaway cluster has not passed, failed, or took over 60 minutes (§3.3). Read the latest job's log; the throwaway cluster is deleted at the end, so a stuck one is `kubectl -n ai-sre get cluster litellm-restore-test`. |
 | `CNPGWALArchiveStale` / `CNPGWALArchiveFailing` / `CNPGWALVolumeUsageHigh` | Staged for WAL archiving with the barman-cloud plugin and inert until a cluster has it attached (§3, Backups). Stale: no segment archived from the primary for 15m, so point-in-time recovery stops at the last one. Failing: archive attempts have been failing for 15m; read the plugin sidecar's log and check the ObjectStore's credentials and space. Volume: pg_wal is over 70% of the data volume, usually a stuck archive or an inactive slot (`CNPGReplicationSlotInactive`). |
 | A pod reports `Read-only file system` while every layer above the kernel looks healthy | The filesystem is latched read-only without `/proc/mounts` ever changing: since Linux 6.12 ext4's error handler sets an internal emergency-RO bit instead of `SB_RDONLY`, so `node_filesystem_readonly` stays 0, the `VolumeAttachment` stays `true`, and the CSI node pod logs nothing. The evidence is in the node's kernel ring buffer only. Query it in Loki: `{job="integrations/talos/kernel", node="<node>"} |~ "(?i)ext4-fs error"`. `NodeKernelFilesystemFault` fires on this within a minute; if it did not, check the collector is receiving at all before trusting the absence. Recovery is a remount, which in practice means deleting the pod (and, if the journal aborted, detaching/reattaching the volume). |
 
