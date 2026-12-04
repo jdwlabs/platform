@@ -1,0 +1,279 @@
+# Copies the newest DB dumps from the primary Drive folder to two off-site
+# stores, both encrypted client-side with keys that never reach either
+# provider:
+#   - the owner's personal Drive: newest few dumps per database, expired
+#     copies deleted permanently inside its own folder only
+#   - Backblaze B2 (object-locked, spending cap $0): a weekly and a monthly
+#     copy, written with a key that cannot delete
+# The sync script and its guards are in script-configmap.yaml.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: offsite-sync
+  namespace: database
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  # Shipped off. Enabling is a reviewed change that flips this and the
+  # exporter's replicas together, after the secrets exist and the rclone-offsite
+  # ExternalSecret is Synced (docs/OPERATIONS.md, "Off-site backups").
+  suspend: true
+  # Twice a day, 15 minutes after the dump jobs have finished (they start at
+  # minute 0 and 30 of every sixth hour). Once a day would sit exactly on the
+  # generic CronJobHasNotSucceededRecently threshold of 24h, and any run longer
+  # than its one-hour `for` would page; a second run, which finds nothing to
+  # copy, keeps the threshold at two intervals. The off-site dump is therefore
+  # at most 12h older than the primary one.
+  schedule: "15 3,15 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # A finished Job is cleaned after a day so one old failure cannot pin
+      # kube_job_failed while later runs succeed.
+      ttlSecondsAfterFinished: 86400
+      # One retry, not more: a rerun repeats the same guards, and a run that
+      # keeps failing should be visible rather than retried into quota use.
+      backoffLimit: 1
+      # A wedged transfer would otherwise hold concurrencyPolicy Forbid and
+      # suppress every later run. Generous against a first-run upload of the
+      # three newest prd dumps over a home uplink.
+      activeDeadlineSeconds: 14400
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: offsite-sync
+          # Only the publish step talks to the API server; the sync step holds
+          # the Drive and B2 credentials and carries no cluster token.
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            # An init container so publish cannot start until the copies have
+            # been checked: a freshness number must never advance for a copy
+            # that did not land.
+            - name: sync
+              image: rclone/rclone:1.74.4@sha256:c61954aaa32328a5486715dd063a81c7879f5195ad3505cd362deddd509dc4a1
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              env:
+                # rclone rewrites its config when it refreshes the Drive token,
+                # and the secret mounts are read-only, so the three configs are
+                # concatenated into a scratch copy.
+                - name: RCLONE_CONFIG
+                  value: /tmp/rclone.conf
+                - name: RESULT_DIR
+                  value: /result
+                - name: HOME
+                  value: /tmp
+                # Streaming transfers: bounded chunk buffers rather than the
+                # defaults (B2 would buffer 96Mi x 4), so the memory limit is
+                # not what decides whether a large dump gets copied.
+                - name: RCLONE_DRIVE_CHUNK_SIZE
+                  value: 64M
+                - name: RCLONE_B2_CHUNK_SIZE
+                  value: 64M
+                - name: RCLONE_B2_UPLOAD_CONCURRENCY
+                  value: "1"
+                - name: SRC_PRD
+                  value: gdrive:postgres-backups
+                - name: SRC_LITELLM
+                  value: gdrive:postgres-backups/litellm
+                - name: DRIVE_CRYPT
+                  value: "offsite-drive-crypt:"
+                - name: DRIVE_RAW
+                  value: offsite-drive:jdwlabs-offsite
+                - name: DRIVE_ROOT
+                  value: "offsite-drive:"
+                - name: B2_CRYPT
+                  value: "offsite-b2-crypt:"
+                # An alias onto the bucket, defined in the seeded config, so
+                # this manifest never has to know the bucket's name.
+                - name: B2_RAW
+                  value: "offsite-b2-bucket:"
+                # Newest three dumps per database: the last 18h of changes,
+                # plus two older points to fall back to if the newest is bad.
+                - name: DRIVE_DB_KEEP
+                  value: "3"
+                # 6 GiB for everything in the folder, world archives included.
+                # Three prd dumps (~370 MB each), the LiteLLM dumps and two
+                # world archives (~0.9 GB each) come to about 3 GiB, and the
+                # budget leaves room for the one extra dump held during a swap.
+                - name: DRIVE_BUDGET_BYTES
+                  value: "6442450944"
+                # Free space that must remain after an upload, so this job can
+                # never be the reason the account's other data stops saving.
+                - name: DRIVE_MIN_FREE_BYTES
+                  value: "4294967296"
+                # 8 GB of B2's 10 GB free tier, counting hidden versions; at
+                # about 0.42 GB per dump pair this holds 5 weekly + 6 monthly
+                # with headroom for the dumps to roughly double.
+                - name: B2_BUDGET_BYTES
+                  value: "8000000000"
+                - name: B2_WEEKLY_DAYS
+                  value: "6"
+                - name: B2_MONTHLY_DAYS
+                  value: "30"
+                # Same floors as the primary dump jobs publish for themselves.
+                - name: MIN_BYTES_PRD
+                  value: "52428800"
+                - name: MIN_BYTES_LITELLM
+                  value: "5242880"
+                # A 12h cadence plus a dump up to 6h old when it is picked, plus
+                # a day of slack for one failed day before the stale alert's
+                # own 30m.
+                - name: DRIVE_MAX_AGE_SECONDS
+                  value: "129600"
+                # The newest weekly copy is 6 to 7.25 days apart, plus the same
+                # dump age and one day of slack.
+                - name: B2_MAX_AGE_SECONDS
+                  value: "777600"
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  set -eu
+                  # A trailing newline per file: one without would fuse the next
+                  # file's [section] header onto its last line.
+                  for f in /rclone-gdrive/rclone.conf /rclone-offsite/drive.conf /rclone-offsite/b2.conf; do
+                    cat "$f"
+                    echo
+                  done > "$RCLONE_CONFIG"
+                  exec /scripts/offsite-sync.sh
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - mountPath: /scripts
+                  name: script
+                  readOnly: true
+                - mountPath: /rclone-gdrive
+                  name: rclone-gdrive
+                  readOnly: true
+                - mountPath: /rclone-offsite
+                  name: rclone-offsite
+                  readOnly: true
+                - mountPath: /tmp
+                  name: tmp
+                - mountPath: /result
+                  name: result
+          containers:
+            # Publishes the job-output freshness contract
+            # (docs/observability/JOB-OUTPUT-FRESHNESS.md). One ConfigMap key
+            # per artifact, patched only for an artifact that verified, so a
+            # failing one keeps its last good value and ages into the stale
+            # alert instead of being overwritten or silenced.
+            - name: publish
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  memory: 128Mi
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: METRICS_CM
+                  value: offsite-sync-metrics
+              command:
+                - /bin/bash
+                - -c
+                - |
+                  set -euo pipefail
+                  # Prometheus rejects a whole scrape on one malformed line, so
+                  # anything that is not a plain numeric sample fails the run
+                  # rather than being published.
+                  LINE='^[a-z_]+\{([a-z_]+="[A-Za-z0-9_-]+")(,[a-z_]+="[A-Za-z0-9_-]+")*\} [0-9]+$'
+                  patch='{"data":{}}'
+                  for f in /result/*.prom /result/*.gauges; do
+                    [ -s "$f" ] || continue
+                    if grep -Ev "$LINE" "$f" >&2; then
+                      echo "FATAL: unparseable metrics in $f above; not publishing" >&2
+                      exit 1
+                    fi
+                    # One key per artifact: a database that failed this run
+                    # keeps its own last good value instead of being replaced.
+                    key="$(basename "$f")"
+                    case "$key" in *.gauges) key="${key%.gauges}-gauges.prom" ;; esac
+                    patch="$(jq -c --arg k "$key" --rawfile v "$f" '.data[$k] = $v' <<< "$patch")"
+                  done
+                  if [ "$patch" != '{"data":{}}' ]; then
+                    kubectl get configmap "$METRICS_CM" -n database >/dev/null 2>&1 \
+                      || kubectl create configmap "$METRICS_CM" -n database
+                    kubectl patch configmap "$METRICS_CM" -n database --type merge -p "$patch"
+                    echo "published freshness metrics"
+                  fi
+                  if [ -s /result/failed ]; then
+                    echo "off-site sync recorded failures:" >&2
+                    cat /result/failed >&2
+                    exit 1
+                  fi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - mountPath: /result
+                  name: result
+                  readOnly: true
+                # Not the sync step's /tmp, which holds the credentials.
+                - mountPath: /tmp
+                  name: publish-tmp
+                - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+                  name: api-token
+                  readOnly: true
+          volumes:
+            - name: script
+              configMap:
+                name: offsite-sync-script
+                defaultMode: 0555
+            # In memory: /tmp holds the merged rclone config, i.e. the crypt
+            # passwords, the B2 key and the Drive refresh token.
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
+            - name: result
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: publish-tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 8Mi
+            - name: api-token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      expirationSeconds: 3600
+                  - configMap:
+                      name: kube-root-ca.crt
+                      items:
+                        - key: ca.crt
+                          path: ca.crt
+                  - downwardAPI:
+                      items:
+                        - path: namespace
+                          fieldRef:
+                            fieldPath: metadata.namespace
+            - name: rclone-gdrive
+              secret:
+                secretName: rclone-gdrive
+            - name: rclone-offsite
+              secret:
+                secretName: rclone-offsite

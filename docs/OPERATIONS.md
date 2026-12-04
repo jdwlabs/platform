@@ -300,6 +300,75 @@ kubectl -n database cnpg promote <cluster-name> <replica-pod-name>
 
 (requires the `cnpg` kubectl plugin)
 
+### Off-site backups
+
+`database/offsite-sync` makes two encrypted copies of the database dumps away
+from the primary Drive folder. Both are encrypted client-side with rclone
+`crypt`; neither provider ever sees a key or a plaintext name. Until the
+secrets exist it ships **suspended**, with its exporter at zero replicas, and
+every alert below is gated on it being unsuspended, so nothing pages for it.
+
+| Copy | Holds | Expiry | Write path |
+|---|---|---|---|
+| Google Drive, folder `jdwlabs-offsite` (`drive.file` scope) | newest 3 dumps per database under `db/`; the world archive job adds `world/` | the job deletes older copies permanently, inside its own folder only | read-write |
+| Backblaze B2, object-locked bucket, spending cap $0 | a weekly and a monthly dump per database | bucket lifecycle rules, after the 35-day object lock ends | a key that cannot delete |
+
+The sync reads the primary dumps from `gdrive:postgres-backups`, so it adds no
+load on the databases. Each destination is judged alone: a failure is recorded,
+the other destination still runs, and the `publish` step then fails the Job
+after publishing what verified. A copy counts only once it is listed off-site
+at the source's exact size. Size guards refuse an upload that would push the
+Drive folder past 6 GiB or leave under 4 GiB of the account free, or B2 past
+8 GB of its 10 GB free tier; a refusal is a failed run, never a partial upload.
+
+Owner setup (B2 account, Google OAuth client, crypt passwords, seeding) is in
+[OFFSITE-BACKUP-SETUP.md](OFFSITE-BACKUP-SETUP.md). To enable once
+`kv/rclone-offsite` is seeded and `kubectl -n database get externalsecret
+rclone-offsite` reads `SecretSynced`:
+
+1. In one reviewed change set `suspend: false` on the CronJob and `replicas: 1`
+   on `offsite-sync-exporter` (`tenants/platform/services/offsite-backup/`).
+2. After ArgoCD syncs, run it once and read both steps:
+
+   ```bash
+   job=offsite-sync-manual-$(date +%s)
+   kubectl -n database create job --from=cronjob/offsite-sync "$job"
+   kubectl -n database wait --for=condition=complete job/"$job" --timeout=2h
+   kubectl -n database logs job/"$job" -c sync
+   kubectl -n database get configmap offsite-sync-metrics -o jsonpath='{.data}'
+   ```
+
+   Six `verified off-site` lines in `sync` (two Drive, four B2 on a first run)
+   and four artifacts in the metrics are the finished state.
+
+**World archives.** The newest two FWB world archives go to the same Drive
+folder (`world/`) from a CronJob in the minecraft-fwb chart, not from here:
+the archives sit on a namespaced ReadWriteOnce claim that no job in `database`
+can mount. It ships off (`backup.offsite.enabled: false`), reads the same
+`kv/rclone-offsite` field `drive_conf` through its own ExternalSecret, and
+counts against the same 6 GiB folder budget. Its alerts here are
+`OffsiteWorldBackup*`; they stay silent until that CronJob exists unsuspended.
+
+**Restoring from an off-site copy.** Both configs are attached to the
+password manager entry `jdwlabs offsite backup crypt`
+(OFFSITE-BACKUP-SETUP.md, section 3). Write them out on your own machine and
+fetch with `rclone copyto offsite-drive-crypt:db/prd/<name> ./<name>` or
+`offsite-b2-crypt:weekly/prd/<name> ./<name>`, then continue with
+[RESTORE.md](RESTORE.md). The Drive token only sees files its own OAuth client
+wrote, so restore with that same client or with `scope = drive`. From paper
+alone the store settings are written on the sheet, and the B2 crypt must be
+configured with `directory_name_encryption = false` or `weekly/` will not
+decode. The B2 key is write-only: reading B2 needs your own B2 login or a read
+key made for the occasion.
+
+**Alerts.** The stale, empty and size-floor alerts are the generic ones in
+`rules-job-freshness.yaml`, per artifact (`drive-prd`, `drive-litellm`,
+`b2-prd`, `b2-litellm`). `OffsiteBackupArtifactMissing` fires for a destination
+that has never verified, and `OffsiteBackupB2BudgetNearlyUsed` /
+`OffsiteBackupDriveFreeLow` warn before a guard starts refusing. First read the
+failing Job's `sync` log; every refusal and every recorded failure names its
+cause (`exceeds the ... byte budget`, `leaves less than`, `cannot list`).
+
 ### 3.1 Moving the backup Drive remote off rclone's shared client_id
 
 The `[gdrive]` remote that uploads the dumps carries no `client_id`, so rclone
