@@ -78,6 +78,79 @@ spec:
               the ai-sre namespace.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
+    # Escalation of BackupStateNeverReported (warning, in rules-job-freshness.yaml)
+    # for the two database dumps. That warning is right about a fresh exporter
+    # waiting on its first run, but the same reading held past a full day means
+    # the only backups of these clusters have no state behind them at all — and
+    # while backup_state_reported reads 0 the suppression it buys holds
+    # BackupArtifactStale and BackupArtifactEmpty off, so nothing at all is
+    # watching the artifact. A warning is the wrong severity for that.
+    #
+    # Measured from when the exporter started serving, like the warning, so an
+    # exporter restart resets the clock — honest for the same reason: on restart
+    # the state source is re-read, and only state that is still unwritten runs
+    # the window down again. 26h is a constant rather than the warning's budget
+    # comparison because both dumps publish the same 8h budget on the same 6h
+    # schedule: a full day is four scheduled runs that should each have
+    # published, so no ordinary gap — a young exporter, one slow run — reaches
+    # it. `for:` adds the usual hour on top of that.
+    #
+    # Deliberately not joined to kube_cronjob_status_last_successful_time the
+    # way the Minecraft world backup's escalation is: there the join exists so
+    # a producer that has never once succeeded pages only the CronJob rules
+    # that describe it, instead of a critical implying the backup ran and only
+    # reporting broke. Here the condition is wrong either way — a dump that
+    # never published and one that stopped publishing leave the artifact
+    # equally unwatched — so the description names both causes rather than the
+    # rule withholding the page for one of them.
+    #
+    # Per producer rather than one rule over both: each summary and description
+    # names its own cluster, the same reason the static expectations above are
+    # paired. Gauge-fed like the generic rules, so it goes quiet if the exporter
+    # disappears — PostgresBackupProducerAbsent above is the static expectation
+    # that still fires then.
+    - name: db-backup-visibility
+      rules:
+        - alert: PostgresBackupPlaceholderStuck
+          expr: |
+            (
+              (time() - max by (backup_job) (backup_exporter_start_time_seconds{backup_job="postgres-backup"}))
+              > 93600
+            )
+            and on (backup_job) (max by (backup_job) (backup_state_reported{backup_job="postgres-backup"}) == 0)
+          for: 1h
+          labels:
+            severity: critical
+            namespace: database
+          annotations:
+            summary: "The prd PostgreSQL backup has been unobserved for over a day"
+            description: >-
+              postgres-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0
+              the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching
+              the artifact of the only backup of platform-postgresql-cluster-prd. No state is reaching the exporter:
+              check the last runs of database/postgres-backup, then the postgres-backup-metrics ConfigMap.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+        - alert: LitellmDbBackupPlaceholderStuck
+          expr: |
+            (
+              (time() - max by (backup_job) (backup_exporter_start_time_seconds{backup_job="litellm-db-backup"}))
+              > 93600
+            )
+            and on (backup_job) (max by (backup_job) (backup_state_reported{backup_job="litellm-db-backup"}) == 0)
+          for: 1h
+          labels:
+            severity: critical
+            namespace: ai-sre
+          annotations:
+            summary: "The LiteLLM database backup has been unobserved for over a day"
+            description: >-
+              litellm-db-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0
+              the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching
+              the artifact of platform-litellm-db-cluster. No state is reaching the exporter: check the last runs of
+              ai-sre/litellm-db-backup, then the litellm-db-backup-metrics ConfigMap.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
     # Staged for continuous WAL archiving through the barman-cloud plugin,
     # which is installed but not attached to any cluster yet.
     #

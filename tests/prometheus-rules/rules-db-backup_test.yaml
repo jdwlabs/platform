@@ -1,6 +1,6 @@
 # Unit tests for the database dump's freshness coverage: the generic size
-# floor, the two producers' static expectations, and the staged WAL-archiving
-# rules.
+# floor, the two producers' static expectations, their placeholder-state
+# escalation, and the staged WAL-archiving rules.
 #
 # The static-expectation fixtures model the exporter publishing, because that
 # is the state production is always in — a switch proven only against a silent
@@ -217,6 +217,127 @@ tests:
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       - eval_time: 90m
         alertname: PostgresBackupProducerAbsent
+        exp_alerts: []
+
+  # The escalation of the generic BackupStateNeverReported warning for these
+  # two dumps: placeholder state held past a full day pages critical. Both
+  # jobs are asserted because the rules are written per producer — a selector
+  # typo in one would otherwise pass on the other's fixture.
+  - interval: 1m
+    name: placeholder held past a day pages critical for both dumps
+    input_series:
+      - series: 'backup_exporter_start_time_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_exporter_start_time_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+    alert_rule_test:
+      - eval_time: 27h30m
+        alertname: PostgresBackupPlaceholderStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The prd PostgreSQL backup has been unobserved for over a day"
+              description: "postgres-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0 the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching the artifact of the only backup of platform-postgresql-cluster-prd. No state is reaching the exporter: check the last runs of database/postgres-backup, then the postgres-backup-metrics ConfigMap."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+      - eval_time: 27h30m
+        alertname: LitellmDbBackupPlaceholderStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              backup_job: litellm-db-backup
+            exp_annotations:
+              summary: "The LiteLLM database backup has been unobserved for over a day"
+              description: "litellm-db-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0 the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching the artifact of platform-litellm-db-cluster. No state is reaching the exporter: check the last runs of ai-sre/litellm-db-backup, then the litellm-db-backup-metrics ConfigMap."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+  # The window itself: 26h in the expression is not yet firing at 26h, and at
+  # 26h30m the condition is true but the rule's hour has not held — crossing
+  # the threshold and holding it are separate steps.
+  - interval: 1m
+    name: placeholder under the window stays silent
+    input_series:
+      - series: 'backup_exporter_start_time_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_exporter_start_time_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: PostgresBackupPlaceholderStuck
+        exp_alerts: []
+      - eval_time: 26h30m
+        alertname: PostgresBackupPlaceholderStuck
+        exp_alerts: []
+      - eval_time: 26h30m
+        alertname: LitellmDbBackupPlaceholderStuck
+        exp_alerts: []
+
+  # Reported state is not stuck, however long the exporter has been up: the
+  # rule reads backup_state_reported, not uptime.
+  - interval: 1m
+    name: reported state past the window stays silent
+    input_series:
+      - series: 'backup_exporter_start_time_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="postgres-backup",artifact="dump"}'
+        values: '1+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '1000000000+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="postgres-backup",artifact="dump"}'
+        values: '366040174+0x1800'
+      - series: 'backup_exporter_start_time_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '0+0x1800'
+      - series: 'backup_state_reported{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '1+0x1800'
+      - series: 'backup_max_age_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '28800+0x1800'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '1000000000+0x1800'
+      - series: 'backup_last_artifact_bytes{backup_job="litellm-db-backup",artifact="dump"}'
+        values: '366040174+0x1800'
+    alert_rule_test:
+      - eval_time: 27h30m
+        alertname: PostgresBackupPlaceholderStuck
+        exp_alerts: []
+      - eval_time: 27h30m
+        alertname: LitellmDbBackupPlaceholderStuck
         exp_alerts: []
 
   # Today's cluster: no plugin attached, CNPG's no-op archive_command. Every
