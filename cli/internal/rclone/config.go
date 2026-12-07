@@ -79,3 +79,13 @@ func remoteSection(conf, remote string) string {
 	}
 	return ""
 }
+
+// Value returns the value of key in conf's [remote] section, or "" when the
+// remote or the key is absent or empty.
+func Value(conf, remote, key string) string {
+	re := regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(key) + `[ \t]*=[ \t]*(.*?)[ \t\r]*$`)
+	if m := re.FindStringSubmatch(remoteSection(conf, remote)); m != nil {
+		return m[1]
+	}
+	return ""
+}
