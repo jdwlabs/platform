@@ -1,0 +1,284 @@
+# Weekly proof that the backups restore: recover the cluster's newest base
+# backup plus WAL into a throwaway cluster, check the data is there, delete it.
+# A backup nobody has restored is a hope. While backups are not enabled the job
+# does nothing and exits 0; the alerts that read it (rules-cnpg-archive.yaml)
+# are themselves guarded on the plugin's metrics, so a skipped run is not what
+# keeps them quiet.
+#
+# One pod, four steps, so no Role has to read Secrets, create Jobs or exec:
+# `restore` creates the throwaway Cluster and waits for it; `check` is psql
+# logging in with the throwaway's superuser password through an ordinary
+# secretKeyRef (the kubelet resolves it when that step starts, after the Secret
+# exists); `cleanup` deletes the Cluster whatever the check found; `verdict`
+# turns the check's result into the pod's exit status.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: postgresql-cluster-prd-restore-test
+  namespace: database
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: postgresql-cluster-prd-restore-test
+  namespace: database
+rules:
+  # `create` cannot be limited by name; everything after it can. No rule here
+  # reaches Secrets, Jobs, pods or exec.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    verbs: ["create"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: ["restore-test-prd"]
+    verbs: ["get", "list", "watch", "delete"]
+  # Read-only on the source: its plugin settings, image and size.
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["clusters"]
+    resourceNames: ["platform-postgresql-cluster-prd"]
+    verbs: ["get"]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: ["backups"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: postgresql-cluster-prd-restore-test
+  namespace: database
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: postgresql-cluster-prd-restore-test
+subjects:
+  - kind: ServiceAccount
+    name: postgresql-cluster-prd-restore-test
+    namespace: database
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgresql-cluster-prd-restore-test
+  namespace: database
+spec:
+  # Sundays 03:00 UTC, an hour after the weekly base backup is scheduled.
+  schedule: "0 3 * * 0"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # Past the 60 minute recovery-time target so a slow restore is measured
+      # and reported by CNPGRestoreTestSlow, not killed; also bounds the run.
+      activeDeadlineSeconds: 4200
+      # A failed restore is the finding; retrying would hide it behind a pass.
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: postgresql-cluster-prd-restore-test
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: restore
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              securityContext: &sc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources: &res
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 256Mi
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: SRC
+                  value: platform-postgresql-cluster-prd
+                - name: TEST
+                  value: restore-test-prd
+                - name: NS
+                  value: database
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: work
+                  mountPath: /work
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  PLUGIN='barman-cloud.cloudnative-pg.io'
+
+                  # No plugin entry at all means backups are off: nothing to
+                  # restore. An entry that is not the WAL archiver is a broken
+                  # configuration and must not look like a pass.
+                  ENTRY=$(kubectl -n "$NS" get cluster "$SRC" \
+                    -o jsonpath="{.spec.plugins[?(@.name==\"$PLUGIN\")].name}")
+                  if [ -z "$ENTRY" ]; then
+                    echo "SKIP: $SRC has no $PLUGIN plugin; backups are not enabled, nothing to restore"
+                    echo skip > /work/result
+                    exit 0
+                  fi
+                  ARCHIVER=$(kubectl -n "$NS" get cluster "$SRC" \
+                    -o jsonpath="{.spec.plugins[?(@.name==\"$PLUGIN\")].isWALArchiver}")
+                  if [ "$ARCHIVER" != "true" ]; then
+                    echo "FAIL: $SRC has the $PLUGIN plugin but it is not the WAL archiver" >&2
+                    exit 1
+                  fi
+
+                  # Enabled with no finished base backup is a real failure, not
+                  # a skip: the cluster is archiving WAL it cannot restore.
+                  DONE=$(kubectl -n "$NS" get backups.postgresql.cnpg.io \
+                    -l "cnpg.io/cluster=$SRC" \
+                    -o jsonpath='{range .items[?(@.status.phase=="completed")]}{.metadata.name}{"\n"}{end}' | grep -c . || true)
+                  if [ "$DONE" -eq 0 ]; then
+                    echo "FAIL: backups are enabled on $SRC but no base backup has completed" >&2
+                    exit 1
+                  fi
+
+                  OBJECTSTORE=$(kubectl -n "$NS" get cluster "$SRC" \
+                    -o jsonpath="{.spec.plugins[?(@.name==\"$PLUGIN\")].parameters.barmanObjectName}")
+                  SERVER=$(kubectl -n "$NS" get cluster "$SRC" \
+                    -o jsonpath="{.spec.plugins[?(@.name==\"$PLUGIN\")].parameters.serverName}")
+                  SERVER=${SERVER:-$SRC}
+                  IMAGE=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.status.image}')
+                  SIZE=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.spec.storage.size}')
+                  CLASS=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.spec.storage.storageClass}')
+
+                  # Only reached with a throwaway to clean up; the cleanup step
+                  # covers the success path.
+                  trap 'kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=false || true' EXIT
+                  # A leftover from a run that was killed mid-way.
+                  kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=true --timeout=300s
+
+                  START=$(date +%s)
+                  # No `plugins` entry: the restored copy must never archive,
+                  # least of all into the source's path.
+                  kubectl -n "$NS" apply -f - <<YAML
+                  apiVersion: postgresql.cnpg.io/v1
+                  kind: Cluster
+                  metadata:
+                    name: $TEST
+                    namespace: $NS
+                  spec:
+                    instances: 1
+                    # Lets the check step log in; the throwaway is deleted at the end.
+                    enableSuperuserAccess: true
+                    imageName: $IMAGE
+                    storage:
+                      size: $SIZE
+                      storageClass: $CLASS
+                    resources:
+                      requests:
+                        cpu: 100m
+                        memory: 256Mi
+                      limits:
+                        memory: 1Gi
+                    bootstrap:
+                      recovery:
+                        source: origin
+                    externalClusters:
+                      - name: origin
+                        plugin:
+                          name: $PLUGIN
+                          parameters:
+                            barmanObjectName: $OBJECTSTORE
+                            serverName: $SERVER
+                  YAML
+
+                  # Kept under the Job's activeDeadlineSeconds so a slow restore
+                  # fails here and the trap still runs.
+                  kubectl -n "$NS" wait --for=condition=Ready "cluster/$TEST" --timeout=3600s
+                  echo "restore to Ready took $(( $(date +%s) - START ))s"
+                  echo restored > /work/result
+                  trap - EXIT
+            - name: check
+              image: postgres:17@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
+              securityContext: *sc
+              resources: *res
+              env:
+                - name: PGHOST
+                  value: restore-test-prd-rw
+                - name: PGUSER
+                  value: postgres
+                - name: PGDATABASE
+                  value: jdwillmsen_prd
+                - name: MIN_DB_BYTES
+                  value: "1073741824"
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: restore-test-prd-superuser
+                      key: password
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  # Never fails the pod: the cleanup step must run whatever this finds.
+                  if [ "$(cat /work/result)" != restored ]; then echo "nothing to check"; exit 0; fi
+                  # Statistics are reset by recovery, so n_live_tup says nothing;
+                  # the catalog and the size on disk survive it.
+                  SQL="SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema'))
+                    || ' ' || pg_database_size(current_database())"
+                  OUT=$(psql -Atc "$SQL" 2>&1) || { echo "psql failed: $OUT"; echo "fail: psql" > /work/result; exit 0; }
+                  TABLES=${OUT% *}; BYTES=${OUT#* }
+                  case "$TABLES$BYTES" in ''|*[!0-9]*) echo "unreadable result: $OUT"; echo "fail: unreadable result" > /work/result; exit 0 ;; esac
+                  echo "restored $PGDATABASE: $TABLES tables, $BYTES bytes (floor $MIN_DB_BYTES)"
+                  if [ "$TABLES" -eq 0 ] || [ "$BYTES" -lt "$MIN_DB_BYTES" ]; then
+                    echo "fail: restored $PGDATABASE is empty or far smaller than expected" > /work/result
+                  else
+                    echo pass > /work/result
+                  fi
+            - name: cleanup
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              securityContext: *sc
+              resources: *res
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: TEST
+                  value: restore-test-prd
+                - name: NS
+                  value: database
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=true --timeout=600s
+          containers:
+            - name: verdict
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              securityContext: *sc
+              resources: *res
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  R=$(cat /work/result)
+                  case "$R" in
+                    skip) echo "SKIP: backups not enabled" ;;
+                    pass) echo "PASS: restore and data check succeeded" ;;
+                    *) echo "FAIL: $R" >&2; exit 1 ;;
+                  esac
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: work
+              emptyDir: {}
