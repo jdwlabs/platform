@@ -278,7 +278,7 @@ resources:
 # cluster's Talos version and verify it before the main container starts.
 initContainers:
   - name: talosctl-install
-    image: curlimages/curl:8.23.0@sha256:11e64e28c5f58c8d93ee95fcf22ac055f48b0bc440e0ce7d8013bbb5ad6aa8ac
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     command:
       - sh
       - -ec
