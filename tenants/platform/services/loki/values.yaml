@@ -33,7 +33,7 @@ singleBinary:
   extraContainers:
     - name: loki-sc-rules-jdwillmsen
       # Keep the version in step with `sidecar.image` of the chart.
-      image: docker.io/kiwigrid/k8s-sidecar:2.14.1@sha256:092dbe0c335fba9af414a27630ca68f34df6185784fa847d9954187e69dbfdd7
+      image: docker.io/kiwigrid/k8s-sidecar:2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
       imagePullPolicy: IfNotPresent
       env:
         - {name: METHOD, value: WATCH}
