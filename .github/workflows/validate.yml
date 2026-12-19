@@ -390,7 +390,7 @@ jobs:
         with:
           go-version-file: cli/go.mod
           cache: true
-      - uses: golangci/golangci-lint-action@v9.3.0
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           # Pinned rather than "latest" so a linter release cannot turn this
           # job red without a commit changing it. Read from a file so the
