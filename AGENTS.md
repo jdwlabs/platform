@@ -67,6 +67,8 @@ removing a required CI job — the wrong order leaves PRs permanently unmergeabl
 `kubectl`, `helm` and friends are fine. Where `platformctl` has a command for
 the job — heal, volume reclaim, gitsync, seeding, drain-check — prefer it: those
 commands carry the refusal and liveness checks a raw `kubectl delete` skips.
+For live metrics, logs and traces use `platformctl observability` (read-only)
+rather than a hand-rolled port-forward.
 Per-command detail: [docs/PLATFORMCTL.md](docs/PLATFORMCTL.md).
 
 Pass `--json` when parsing output: one NDJSON event per state transition,
