@@ -292,7 +292,8 @@ Changes no verdict. After `governance-jdwillmsen` syncs:
 
    The only lines the command may print are egress from the agent and the bots
    to UDP 19160–19179, the attempt left refused above. An egress line from a
-   game server is a player it had to reach first: settle that before step 2.
+   game server is the server sending first to a player. A LAN join will
+   probably print one, since both sides try; a passed egress test settles it.
 
 **The egress test** is the one that decides whether a LAN player needs a rule.
 It changes the live namespace, so it needs the owner's OK. With nobody on
@@ -353,9 +354,11 @@ admitted on the next packet, and nothing needs restarting. Sessions that were
 dropped reconnect by themselves; the bots and the agent retry.
 
 **Break-glass.** A revert needs approval, CI and a sync, which is too slow with
-people playing. With the owner's OK, and from an up-to-date checkout:
+people playing. With the owner's OK, and from an up-to-date checkout (the first
+line because a deny left over from the egress test wins over any allow):
 
 ```
+kubectl -n jdwillmsen-prd delete ciliumnetworkpolicy test-deny-player-egress --ignore-not-found
 kubectl apply -f docs/break-glass/jdwillmsen-prd-allow-all.yaml
 ```
 
