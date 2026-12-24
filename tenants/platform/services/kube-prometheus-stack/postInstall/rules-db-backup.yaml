@@ -151,6 +151,88 @@ spec:
               ai-sre/litellm-db-backup, then the litellm-db-backup-metrics ConfigMap.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
+    # The Drive account both dumps upload to. A full quota stops both jobs, and
+    # they cannot free space themselves: each uploads before it expires. The
+    # postgres-backup job reads the quota once per run and publishes it with
+    # its freshness gauges. Every read goes through a 13h window, two runs of
+    # its 6h schedule, so one failed read does not resolve a low-space alert.
+    - name: backup-drive-space
+      rules:
+        # Full retention of the ~442 MB prd and ~58 MB LiteLLM dumps holds
+        # about 13 GiB of a 15 GiB account, so normal free space is under
+        # 2 GiB and a higher threshold would never clear. One run of both
+        # dumps is about 0.5 GiB: 1 GiB is two runs, some 12h of uploads if
+        # expiry stops.
+        - alert: BackupDriveSpaceLow
+          expr: |
+            last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m]) < 1024 * 1024 * 1024
+          for: 30m
+          labels:
+            severity: critical
+            namespace: database
+          annotations:
+            summary: "The backup Drive has {{ $value | humanize1024 }}B free"
+            description: >-
+              Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both
+              backup jobs fail and cannot recover on their own.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+        # Seconds until free space reaches zero at the past week's rate. The
+        # horizon matches the dumps' 7d retention. The offset clause holds it
+        # off until there are three days of readings, as a slope over a few
+        # hours extrapolates noise.
+        - alert: BackupDriveFillingUp
+          expr: |
+            (
+              last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m])
+              / -deriv((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[7d:1h])
+            ) < 7 * 86400
+            and on (backup_job)
+              deriv((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[7d:1h]) < 0
+            and on (backup_job)
+              last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m] offset 3d)
+          for: 6h
+          labels:
+            severity: critical
+            namespace: database
+          annotations:
+            summary: "The backup Drive is on course to fill in {{ $value | humanizeDuration }}"
+            description: >-
+              At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be
+              full within 7 days.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+        # Silence from the two rules above must not read as plenty of space.
+        # 13h lets one read fail, and covers the wait for the first run.
+        - alert: BackupDriveQuotaMissing
+          expr: absent(backup_drive_free_bytes{backup_job="postgres-backup"})
+          for: 13h
+          labels:
+            severity: warning
+            namespace: database
+          annotations:
+            summary: "Free space on the backup Drive is not being measured"
+            description: >-
+              postgres-backup has published no Drive quota for over 13h, so the low-space alerts cannot fire. Either
+              rclone about is failing or the remote reports no quota.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+        # The exporter goes on serving its last payload when the job stops
+        # publishing, so a present series can be an old one.
+        - alert: BackupDriveQuotaStale
+          expr: |
+            time() - max by (backup_job) (backup_drive_quota_read_timestamp_seconds{backup_job="postgres-backup"}) > 13 * 3600
+          for: 1h
+          labels:
+            severity: warning
+            namespace: database
+          annotations:
+            summary: "The backup Drive quota reading is {{ $value | humanizeDuration }} old"
+            description: >-
+              postgres-backup has not published a new Drive quota reading, so the low-space alerts are judging an old
+              one. Check the job's recent runs.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
     # Staged for continuous WAL archiving through the barman-cloud plugin,
     # which is installed but not attached to any cluster yet.
     #

@@ -143,6 +143,20 @@ cases:
       namespace: ai-sre
     receivers: ['ai-sre', 'discord']
 
+  - name: BackupDriveSpaceLow reaches humans and the agent
+    labels:
+      alertname: BackupDriveSpaceLow
+      severity: critical
+      namespace: database
+    receivers: ['ai-sre', 'discord']
+
+  - name: BackupDriveFillingUp reaches humans and the agent
+    labels:
+      alertname: BackupDriveFillingUp
+      severity: critical
+      namespace: database
+    receivers: ['ai-sre', 'discord']
+
   # Warning is deliberately agent-only for untenanted alerts: the chart's
   # warning population would bury the criticals in the channel the relay posts
   # investigations to. These cases are what stops that decision being widened
