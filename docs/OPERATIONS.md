@@ -470,12 +470,14 @@ by the Versity / Garage bake-off in `jdwlabs/infrastructure`
 (`scenarios/truenas-s3-bakeoff.md`); `endpointURL` in each cluster's values is
 a placeholder until it is decided.
 
-**Enabling a cluster is one line in git**: `backups.enabled: true` in its
-`values.yaml`, in the order `litellm-db`, `postgresql-cluster-non`,
+**Enabling a cluster is two values in git**: the real `endpointURL`, then
+`backups.enabled: true`, both in its `values.yaml`. Nothing rejects the
+placeholder endpoint, and WAL piles up on the primary if it is still there. Go
+in the order `litellm-db`, `postgresql-cluster-non`,
 `postgresql-cluster-prd`, a week apart. The credentials, restore test and
 alerts are already in git; the prerequisites below are not.
 
-Before the line, per cluster:
+Before the switch, per cluster:
 
 1. The S3 user and bucket exist on the NAS (bake-off runbook), and the key is
    in Vault, written from files so it never reaches a shell history:
@@ -483,8 +485,8 @@ Before the line, per cluster:
    then `shred -u /dev/shm/ak /dev/shm/sk`
    (`cnpg-non-s3`, `cnpg-prd-s3` for the others). Seed each entry before the
    cluster's staging PR merges: until it exists the `*-barman-s3`
-   ExternalSecret reports a sync error and the ArgoCD application shows
-   Degraded. No alert pages on that.
+   ExternalSecret reports a sync error, the ArgoCD application shows Degraded
+   and `ArgoCDAppUnhealthy` (critical) pages.
 2. `endpointURL` in the values is the real endpoint, and the certificate it
    serves chains to the CA in `postInstall/s3-ca.yaml`.
 3. `CNPGWALArchiveBacklog` and `CNPGWALVolumeFilling` are loaded
@@ -493,7 +495,7 @@ Before the line, per cluster:
 4. Enabling restarts the instances once to inject the sidecar (replicas first,
    then a switchover on prd). Pick a quiet time.
 
-After the line, check in this order:
+After the switch, check in this order:
 
 ```bash
 kubectl -n <ns> get objectstore,scheduledbackup

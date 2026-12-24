@@ -220,6 +220,9 @@ spec:
                     secretKeyRef:
                       name: litellm-restore-test-superuser
                       key: password
+                      # Exists only after a restore. Without this, a skipped run
+                      # cannot start this step and hangs until the Job deadline.
+                      optional: true
               volumeMounts:
                 - name: work
                   mountPath: /work
