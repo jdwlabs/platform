@@ -13,14 +13,14 @@
 # unverified: an unreachable ground truth is not evidence that the model was
 # wrong.
 #
-# Known limitation: gpt-oss-20b under vLLM occasionally returns an empty
-# response to Holmes for this open-ended, tool-heavy prompt (Holmes then
-# 500s with "analysis: Input should be a valid string"), without ever
-# attempting a tool call -- a model-capability/prompt-complexity edge, not a
-# wiring bug (a trivial no-tool ask to the same model succeeds every time).
-# Tool-heavy scans can also overflow the model's context window and 500. Both
-# fail the Job like any other HTTP error: a status code cannot tell them from a
-# broken caller, and a scan that did not run must not read as a clean one.
+# The ask hands Holmes one instant query per condition. Left to find its own
+# way it listed objects and ran range queries until the local model's 32k
+# window overflowed, and Holmes returned 500.
+#
+# Any non-200 from Holmes fails the Job: a status code cannot tell a model
+# limit from a broken caller, and a scan that did not run must not read as a
+# clean one. gpt-oss-20b under vLLM can still occasionally return an empty
+# response (Holmes then 500s with "analysis: Input should be a valid string").
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -99,17 +99,21 @@ spec:
                 - -ec
                 - |
                   ask='Scan this Kubernetes cluster for drift. Check exactly
-                  these four conditions, using the available tools before
-                  concluding, and use these definitions:
-                  - pending-pods: a pod in phase Pending for more than 5 minutes.
-                  - restart-spike: a container that restarted 3 or more times
-                    in the last hour. A high lifetime restart count on an old
-                    pod is NOT a spike; use increase() over the last hour.
-                  - node-memory: a Kubernetes node (job node-exporter) with more
-                    than 90% of memory in use by MemAvailable. Ignore the Proxmox
-                    hosts pve1-pve5: ZFS ARC is reclaimable cache that MemAvailable
-                    does not count, so they sit near 90% by design.
-                  - tls-expiry: a cert-manager Certificate expiring within 30 days.
+                  these four conditions. For each, run the one PromQL query
+                  given for it, once, with execute_prometheus_instant_query,
+                  and call no other tool: listing objects, metric names or
+                  time ranges overflows your context. A series in the result
+                  is a confirmed case; an empty result means the condition is
+                  absent.
+                  - pending-pods (a pod Pending for more than 5 minutes):
+                    kube_pod_status_phase{phase="Pending"} == 1 and on (namespace, pod) (time() - kube_pod_created) > 300
+                  - restart-spike (3 or more restarts in the last hour):
+                    increase(kube_pod_container_status_restarts_total[1h]) >= 3
+                  - node-memory (a Kubernetes node over 90% memory in use;
+                    the query leaves out the Proxmox hosts on purpose):
+                    1 - node_memory_MemAvailable_bytes{job="node-exporter"} / node_memory_MemTotal_bytes{job="node-exporter"} > 0.9
+                  - tls-expiry (a certificate expiring within 30 days):
+                    certmanager_certificate_expiration_timestamp_seconds - time() < 30 * 86400
                   Report each condition you confirmed on its own final line,
                   in exactly this form, after all other text:
                   "VERDICT: ISSUE: <category>: <one-sentence summary> (evidence: <pod, node or certificate names and the metric values you observed>)"

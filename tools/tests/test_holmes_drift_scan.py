@@ -6,6 +6,7 @@ deployed. The stub stands in for curl; sh and jq are real.
 """
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -35,10 +36,13 @@ CURL_STUB = textwrap.dedent(
 )
 
 
-def run_scan(status: str, body: str, curl_exit: int = 0) -> subprocess.CompletedProcess:
+def scan_command() -> list:
     cronjob = yaml.safe_load(MANIFEST.read_text())
-    container = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
-    shell, flags, script = container["command"]
+    return cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["command"]
+
+
+def run_scan(status: str, body: str, curl_exit: int = 0) -> subprocess.CompletedProcess:
+    shell, flags, script = scan_command()
     with tempfile.TemporaryDirectory() as tmp:
         stub = Path(tmp) / "curl"
         stub.write_text(CURL_STUB)
@@ -76,6 +80,22 @@ class DriftScanExitCode(unittest.TestCase):
         result = run_scan("200", json.dumps({"analysis": "VERDICT: CLEAN"}))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("clean, nothing to escalate", result.stdout)
+
+
+class DriftScanQueries(unittest.TestCase):
+    def test_holmes_is_asked_what_prometheus_later_verifies(self):
+        script = scan_command()[2]
+        ask = re.search(r"ask='(.*?)'\n", script, re.S).group(1)
+        asked = [line.strip() for line in ask.splitlines() if line.strip().startswith(("kube", "increase", "1 - ", "certmanager"))]
+        verified = re.findall(r"^\s*q_\w+='(.*)'$", script, re.M)
+        self.assertEqual(len(asked), 4)
+        self.assertEqual(len(verified), 4)
+
+        def bare(query: str) -> str:
+            return re.sub(r"[()\s]", "", query)
+
+        for query, check in zip(asked, verified):
+            self.assertIn(bare(query), bare(check))
 
 
 if __name__ == "__main__":
