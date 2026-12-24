@@ -49,7 +49,14 @@ func (p *ArgocdInstallPhase) Apply(ctx context.Context) error {
 	}
 	opts := helm.InstallOpts{
 		Namespace: "argocd",
-		SetValues: map[string]string{"global.trackingMethod": "annotation"},
+		SetValues: map[string]string{
+			"global.trackingMethod": "annotation",
+			// The class named in the values file is created by the tenant
+			// envelope, which only syncs once ArgoCD is running. Pods naming
+			// a missing class are rejected, so the first install goes without
+			// and self-management adds it afterwards.
+			"global.priorityClassName": "",
+		},
 	}
 	if p.valuesPath != "" {
 		opts.ValuesFiles = []string{p.valuesPath}

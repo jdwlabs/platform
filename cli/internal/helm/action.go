@@ -54,6 +54,7 @@ func (ExecRunner) UpgradeInstall(ctx context.Context, release, chartRef string, 
 // FakeRunner records calls for tests. Never fails unless Err is set.
 type FakeRunner struct {
 	Calls []string
+	Opts  []InstallOpts
 	Err   error
 }
 
@@ -62,7 +63,8 @@ func (f *FakeRunner) EnsureRepo(_ context.Context, name, _ string) error {
 	return f.Err
 }
 
-func (f *FakeRunner) UpgradeInstall(_ context.Context, release, chartRef string, _ InstallOpts) error {
+func (f *FakeRunner) UpgradeInstall(_ context.Context, release, chartRef string, opts InstallOpts) error {
+	f.Opts = append(f.Opts, opts)
 	f.Calls = append(f.Calls, release+"/"+chartRef)
 	return f.Err
 }

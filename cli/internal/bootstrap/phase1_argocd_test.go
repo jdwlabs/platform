@@ -70,3 +70,15 @@ func TestArgocdInstallPhase_Apply_CallsHelm(t *testing.T) {
 		t.Fatalf("unexpected calls: %v", fake.Calls)
 	}
 }
+
+func TestArgocdInstallPhase_Apply_ClearsPriorityClass(t *testing.T) {
+	fake := &helm.FakeRunner{}
+	p := NewArgocdInstallPhase(k8s.NewFake(), fake, "values.yaml")
+	if err := p.Apply(context.Background()); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	got, set := fake.Opts[0].SetValues["global.priorityClassName"]
+	if !set || got != "" {
+		t.Fatalf("global.priorityClassName override = %q (set %v), want empty", got, set)
+	}
+}
