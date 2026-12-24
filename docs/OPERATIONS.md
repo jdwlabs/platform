@@ -914,6 +914,46 @@ above). No warning currently shares an `alertname` with either, so nothing is
 suppressed in practice today — but the promotion is a change to the inhibit
 graph, not only to the route tree.
 
+**Alert investigator (`AiSreHolmesDown`, `AiSreHolmesInvestigationsFailing`):**
+
+Holmes does the investigating; the relay only calls it. Without it, warnings
+reach nobody, so both alerts are `critical` and reach Discord from Alertmanager
+directly. They still go to the relay too: it cannot investigate them, but it
+posts its own failure notice.
+
+- `AiSreHolmesDown`: `platform-holmes-holmes` has had no available replica, or
+  its metric has been absent, for 15m. It inhibits the other alert. If the
+  metric is absent, check kube-state-metrics before Holmes.
+
+  ```
+  kubectl -n ai-sre get deploy,pods -o wide
+  kubectl -n ai-sre describe pod -l app=holmes
+  ```
+
+- `AiSreHolmesInvestigationsFailing`: three or more investigations failed in
+  2h, with failures still arriving for 50m, while Holmes looks up. It clears
+  40m after the last failure. It does not check whether others succeeded. It
+  is a Loki rule, so it is absent from Prometheus.
+  The error on each line says where to look:
+
+  ```
+  {namespace="ai-sre", container="relay"} |= "holmes investigation failed"
+  ```
+
+  `connection refused` or `context deadline exceeded` is the path to Holmes or
+  Holmes hanging: check both pods' addresses against the "address Cilium uses"
+  row in §5. `status 500` is Holmes failing, usually its model backend: check
+  the Holmes and LiteLLM logs.
+
+**What these cannot report.** Prometheus, Alertmanager and Loki each run one
+replica. Without Prometheus, `AiSreHolmesDown` is not evaluated; without Loki,
+`AiSreHolmesInvestigationsFailing` is not; without Alertmanager, neither is
+delivered. Nothing inside the cluster reports that. All three can sit on the
+same node, and losing it then silences everything at once, including any alert
+about Holmes. The failure alert needs three failures in 2h, so a broken Holmes
+that is still running goes unreported while few alerts arrive. It also reads a
+log message of the relay's, so rewording it silences the rule.
+
 **Volumes that latch read-only — `FilesystemReadOnly`, `CSIVolumeStagingFailing`:**
 
 > **Neither alert in `storage-integrity` detects an ext4 emergency-RO latch on
