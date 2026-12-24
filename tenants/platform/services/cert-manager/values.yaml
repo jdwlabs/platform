@@ -6,6 +6,9 @@ installCRDs: true
 # it has to be set explicitly to take effect at all.
 global:
   revisionHistoryLimit: 0
+  # Certificate issuance and the admission webhook must come back ahead of
+  # tenant workloads after a node is lost, evicting them if needed.
+  priorityClassName: platform-critical
 
 extraArgs:
   - --enable-gateway-api
