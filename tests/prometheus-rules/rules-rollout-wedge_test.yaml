@@ -66,10 +66,12 @@ tests:
               description: >-
                 The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
                 minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the
-                running spec stays stuck even after a fix has merged and synced. Check why the current pod will not
-                start (kubectl describe pod -- a config error naming a missing Secret or ConfigMap will not show as a
-                restart), confirm the StatefulSet's spec is the one you want, then delete the pod so the controller can
-                recreate it on that spec. Expect the ArgoCD Application to be stuck in a Running sync until it is.
+                running spec stays stuck even after a fix has merged and synced. Do not delete the pod or run a rollout
+                restart. Read the server log first: if the volume is read-only, copy the world off it before anything
+                restarts it. Otherwise check why the pod will not start (kubectl describe pod -- a config error naming a
+                missing Secret or ConfigMap will not show as a restart) and follow "Superseded revision" in
+                docs/minecraft-fwb-joinability-runbook.md in the tenant's deployment repo. Expect the ArgoCD Application
+                to be stuck in a Running sync until it is.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       # Still firing hours later. The live incident ran forty.
       - eval_time: 9h
@@ -85,10 +87,12 @@ tests:
               description: >-
                 The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
                 minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the
-                running spec stays stuck even after a fix has merged and synced. Check why the current pod will not
-                start (kubectl describe pod -- a config error naming a missing Secret or ConfigMap will not show as a
-                restart), confirm the StatefulSet's spec is the one you want, then delete the pod so the controller can
-                recreate it on that spec. Expect the ArgoCD Application to be stuck in a Running sync until it is.
+                running spec stays stuck even after a fix has merged and synced. Do not delete the pod or run a rollout
+                restart. Read the server log first: if the volume is read-only, copy the world off it before anything
+                restarts it. Otherwise check why the pod will not start (kubectl describe pod -- a config error naming a
+                missing Secret or ConfigMap will not show as a restart) and follow "Superseded revision" in
+                docs/minecraft-fwb-joinability-runbook.md in the tenant's deployment repo. Expect the ArgoCD Application
+                to be stuck in a Running sync until it is.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
   # The first two hours of that incident, before the revert: the pod was on the

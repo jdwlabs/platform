@@ -1,7 +1,8 @@
-# Unit tests for the volume-recovery actor's liveness alerts.
+# Unit tests for the volume check CronJob's liveness alerts.
 #
-# The actor is the only thing in the stack that detects an ext4 emergency
-# read-only latch, so the interesting assertions here are the negative ones:
+# The CronJob only reports a read-only world volume or a server stuck on an old
+# revision (nothing deletes or restarts the server automatically), so the
+# interesting assertions here are the negative ones:
 # each rule has to stay silent for the failure the other one owns, or the two
 # collapse back into a single check with a blind spot on one side.
 #
@@ -80,8 +81,17 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "The Minecraft volume-recovery actor is running but failing"
-              description: "2 runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in the last 30 minutes. The actor is scheduled and executing, so every check that only asks whether it ran reports it healthy — but its pod delete is the last thing it does, so a failed run means it could not act. Usually a revoked or narrowed RBAC grant on the delete. Read the last failed Job's pod log in jdwillmsen-prd. Until it is fixed, a read-only latch will not be recovered by anything."
+              summary: "The Minecraft volume check is running but failing"
+              description: >-
+                2 runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in
+                the last 30 minutes. The check only reports: nothing deletes or
+                restarts the server automatically. While its runs fail, a
+                read-only world volume or a server stuck on an old revision may
+                go unreported. Read the last failed Job's pod log in
+                jdwillmsen-prd, and check the server's own log for
+                "Read-only file system". If the volume is read-only, copy the
+                world off it before anything restarts it: do not send stop,
+                delete the pod or restart anything.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 2h
         alertname: JdwillmsenMinecraftVolumeRecoveryAbsent
@@ -89,8 +99,8 @@ tests:
 
   # Acceptance case: suspended. No Job is ever created, so nothing fails and
   # the failure half stays silent — which is the entire reason this second
-  # rule exists. A suspended recovery actor recovers exactly as much as a
-  # deleted one, so it is not a lesser state.
+  # rule exists. A suspended check reports no more than a deleted one, so it
+  # is not a lesser state.
   - interval: 1m
     name: suspended actor alerts as not scheduled
     input_series:
@@ -106,8 +116,20 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume-recovery actor exists for the Minecraft server"
-              description: "The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never created in jdwillmsen-prd. It is the only thing in the cluster that detects an ext4 emergency-read-only latch on the world volume, so while this fires that fault recovers only when a human notices it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the actor is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
+              summary: "No scheduled volume check exists for the Minecraft server"
+              description: >-
+                The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
+                either suspended, deleted, or was never created in
+                jdwillmsen-prd. It is what reports a read-only world volume or
+                a server stuck on an old revision; it only reports, and nothing
+                deletes or restarts the server automatically. Check the CronJob
+                and that ArgoCD has the tenant's deployment repo synced. Until
+                it is back, check the server's own log for
+                "Read-only file system". If the volume is read-only, copy the
+                world off it before anything restarts it: do not send stop,
+                delete the pod or restart anything. If the check is being
+                retired deliberately, delete this rule in the same change — it
+                exists to force that decision, not to be silenced.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 2h
         alertname: JdwillmsenMinecraftVolumeRecoveryFailing
@@ -132,8 +154,20 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume-recovery actor exists for the Minecraft server"
-              description: "The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never created in jdwillmsen-prd. It is the only thing in the cluster that detects an ext4 emergency-read-only latch on the world volume, so while this fires that fault recovers only when a human notices it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the actor is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
+              summary: "No scheduled volume check exists for the Minecraft server"
+              description: >-
+                The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
+                either suspended, deleted, or was never created in
+                jdwillmsen-prd. It is what reports a read-only world volume or
+                a server stuck on an old revision; it only reports, and nothing
+                deletes or restarts the server automatically. Check the CronJob
+                and that ArgoCD has the tenant's deployment repo synced. Until
+                it is back, check the server's own log for
+                "Read-only file system". If the volume is read-only, copy the
+                world off it before anything restarts it: do not send stop,
+                delete the pod or restart anything. If the check is being
+                retired deliberately, delete this rule in the same change — it
+                exists to force that decision, not to be silenced.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 2h
         alertname: JdwillmsenMinecraftVolumeRecoveryFailing
@@ -241,8 +275,20 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume-recovery actor exists for the Minecraft server"
-              description: "The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never created in jdwillmsen-prd. It is the only thing in the cluster that detects an ext4 emergency-read-only latch on the world volume, so while this fires that fault recovers only when a human notices it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the actor is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
+              summary: "No scheduled volume check exists for the Minecraft server"
+              description: >-
+                The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
+                either suspended, deleted, or was never created in
+                jdwillmsen-prd. It is what reports a read-only world volume or
+                a server stuck on an old revision; it only reports, and nothing
+                deletes or restarts the server automatically. Check the CronJob
+                and that ArgoCD has the tenant's deployment repo synced. Until
+                it is back, check the server's own log for
+                "Read-only file system". If the volume is read-only, copy the
+                world off it before anything restarts it: do not send stop,
+                delete the pod or restart anything. If the check is being
+                retired deliberately, delete this rule in the same change — it
+                exists to force that decision, not to be silenced.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 72h
         alertname: JdwillmsenMinecraftVolumeRecoveryAbsent
@@ -253,6 +299,18 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume-recovery actor exists for the Minecraft server"
-              description: "The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never created in jdwillmsen-prd. It is the only thing in the cluster that detects an ext4 emergency-read-only latch on the world volume, so while this fires that fault recovers only when a human notices it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the actor is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
+              summary: "No scheduled volume check exists for the Minecraft server"
+              description: >-
+                The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
+                either suspended, deleted, or was never created in
+                jdwillmsen-prd. It is what reports a read-only world volume or
+                a server stuck on an old revision; it only reports, and nothing
+                deletes or restarts the server automatically. Check the CronJob
+                and that ArgoCD has the tenant's deployment repo synced. Until
+                it is back, check the server's own log for
+                "Read-only file system". If the volume is read-only, copy the
+                world off it before anything restarts it: do not send stop,
+                delete the pod or restart anything. If the check is being
+                retired deliberately, delete this rule in the same change — it
+                exists to force that decision, not to be silenced.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
