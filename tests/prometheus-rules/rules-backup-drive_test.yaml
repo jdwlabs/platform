@@ -1,0 +1,158 @@
+# Unit tests for the backup Drive's free-space alerts, including the cases where
+# there is no reading: silence must never pass for plenty of space.
+rule_files:
+  - rules/db-backup-rules.yaml
+evaluation_interval: 5m
+tests:
+  - interval: 5m
+    name: plenty of steady space is silent
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '8589934592+0x2400'
+      - series: 'backup_drive_quota_read_timestamp_seconds{backup_job="postgres-backup"}'
+        values: '0+300x2400'
+    alert_rule_test:
+      - eval_time: 8d
+        alertname: BackupDriveSpaceLow
+        exp_alerts: []
+      - eval_time: 8d
+        alertname: BackupDriveFillingUp
+        exp_alerts: []
+      - eval_time: 8d
+        alertname: BackupDriveQuotaMissing
+        exp_alerts: []
+      - eval_time: 8d
+        alertname: BackupDriveQuotaStale
+        exp_alerts: []
+
+  # What full retention leaves of the account in normal running.
+  - interval: 5m
+    name: normal occupancy is silent
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '1610612736+0x72'
+    alert_rule_test:
+      - eval_time: 5h
+        alertname: BackupDriveSpaceLow
+        exp_alerts: []
+
+  - interval: 5m
+    name: under 1 GiB free pages and survives a failed read
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '805306368+0x72 _x240'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: BackupDriveSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The backup Drive has 768MiB free"
+              description: "Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+      # No sample since 6h: the last reading still counts.
+      - eval_time: 18h
+        alertname: BackupDriveSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The backup Drive has 768MiB free"
+              description: "Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+  # 8 GiB less 1 GiB a day: at day 4 there is 4 GiB, four days from full, while
+  # still above the low-space threshold.
+  - interval: 5m
+    name: a steady fall warns before the space threshold
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '8589934592-3728270x1440'
+    alert_rule_test:
+      - eval_time: 2d
+        alertname: BackupDriveFillingUp
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: BackupDriveSpaceLow
+        exp_alerts: []
+      - eval_time: 4d
+        alertname: BackupDriveFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The backup Drive is on course to fill in 4d 0h 0m 0s"
+              description: "At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be full within 7 days."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+  # Same fall with no reading for 6h on day 1, looked back on from day 4.
+  - interval: 5m
+    name: a reading missed three days ago does not silence the fall warning
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '8589934592-3728270x287 _x72 7247757392-3728270x1079'
+    alert_rule_test:
+      - eval_time: 4d3h
+        alertname: BackupDriveFillingUp
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The backup Drive is on course to fill in 3d 21h 0m 0s"
+              description: "At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be full within 7 days."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+  # The producer is publishing its freshness gauges but no quota, which is what
+  # a failing or quota-less `rclone about` looks like.
+  - interval: 5m
+    name: a missing quota warns after 13h
+    input_series:
+      - series: 'backup_last_success_timestamp_seconds{backup_job="postgres-backup",artifact="dump"}'
+        values: '0+300x360'
+    alert_rule_test:
+      - eval_time: 12h
+        alertname: BackupDriveQuotaMissing
+        exp_alerts: []
+      - eval_time: 14h
+        alertname: BackupDriveQuotaMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "Free space on the backup Drive is not being measured"
+              description: "postgres-backup has published no Drive quota for over 13h, so the low-space alerts cannot fire. Either rclone about is failing or the remote reports no quota."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
+
+  - interval: 5m
+    name: a frozen reading warns
+    input_series:
+      - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
+        values: '8589934592+0x360'
+      - series: 'backup_drive_quota_read_timestamp_seconds{backup_job="postgres-backup"}'
+        values: '0+0x360'
+    alert_rule_test:
+      - eval_time: 13h
+        alertname: BackupDriveQuotaStale
+        exp_alerts: []
+      - eval_time: 15h
+        alertname: BackupDriveQuotaStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: database
+              backup_job: postgres-backup
+            exp_annotations:
+              summary: "The backup Drive quota reading is 15h 0m 0s old"
+              description: "postgres-backup has not published a new Drive quota reading, so the low-space alerts are judging an old one. Check the job's recent runs."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
