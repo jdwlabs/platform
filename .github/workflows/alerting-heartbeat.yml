@@ -1,0 +1,95 @@
+name: alerting-heartbeat
+
+# The one check on alerting that does not run in the cluster. Prometheus and
+# Alertmanager run one replica each, so losing their node silences every alert,
+# including any alert about that. See tools/check-alerting-heartbeat.py for
+# what a pass does and does not prove.
+#
+# It reports through a GitHub issue, because the usual path (post to
+# Alertmanager, see audit-admin-bypass) is the thing being checked, and a red
+# scheduled run only emails whoever last edited the cron line, which may be a
+# bot. One issue stays open per outage and closes itself on recovery.
+
+on:
+  schedule:
+    # Off the hour, when GitHub's scheduler is busiest. GitHub starts scheduled
+    # runs late and skips some, so read this as "several times a day at worst",
+    # not as a half-hour guarantee.
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: alerting-heartbeat
+  cancel-in-progress: false
+
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Check for a live Watchdog
+        id: check
+        env:
+          ALERTMANAGER_USER: ${{ secrets.ALERTMANAGER_USER }}
+          ALERTMANAGER_PASSWORD: ${{ secrets.ALERTMANAGER_PASSWORD }}
+        run: |
+          set -uo pipefail
+          # The step stays green so that the issue is written before the job
+          # ends red.
+          outcome=alive
+          python3 tools/check-alerting-heartbeat.py > verdict.txt || outcome=down
+          cat verdict.txt
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+
+      - name: Open or close the issue
+        # always(): if the check never ran, nothing is watching alerting, which
+        # is reported the same way.
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.check.outputs.outcome }}
+          ASSIGNEE: jdwillmsen
+          TITLE: Cluster alerting is down
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          open="$(gh issue list --state open --author 'app/github-actions' --limit 100 --json number,title \
+            --jq "map(select(.title == \"$TITLE\"))[0].number // empty")"
+
+          if [ "$OUTCOME" = "alive" ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Alerting is back. $(cat verdict.txt) ($RUN_URL)"
+            fi
+            exit 0
+          fi
+
+          if [ -n "$open" ]; then
+            echo "Already reported in issue $open."
+            exit 0
+          fi
+          reason="$(cat verdict.txt 2>/dev/null || true)"
+          {
+            echo "${reason:-The check itself did not run.}"
+            echo
+            echo "Until this closes, assume no alert from the cluster is reaching anyone, the Minecraft world included."
+            echo
+            echo "1. Check that the nodes are Ready."
+            echo "2. Check the Prometheus and Alertmanager pods in the \`monitoring\` namespace. A pod left in \`Unknown\` after a node reboot needs a person."
+            echo "3. Then check what else was on that node."
+            echo
+            echo "Runbook: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+            echo "Run: $RUN_URL"
+          } > issue.md
+          gh issue create --title "$TITLE" --body-file issue.md --assignee "$ASSIGNEE"
+
+      - name: Fail when alerting is down
+        env:
+          OUTCOME: ${{ steps.check.outputs.outcome }}
+        run: test "$OUTCOME" = "alive"

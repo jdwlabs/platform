@@ -954,9 +954,29 @@ replica. Without Prometheus, `AiSreHolmesDown` is not evaluated; without Loki,
 `AiSreHolmesInvestigationsFailing` is not; without Alertmanager, neither is
 delivered. Nothing inside the cluster reports that. All three can sit on the
 same node, and losing it then silences everything at once, including any alert
-about Holmes. The failure alert needs three failures in 2h, so a broken Holmes
+about Holmes. The check for that runs outside the cluster: see "Is alerting
+alive" below. The failure alert needs three failures in 2h, so a broken Holmes
 that is still running goes unreported while few alerts arrive. It also reads a
 log message of the relay's, so rewording it silences the rule.
+
+**Is alerting alive — the `alerting-heartbeat` workflow:**
+
+`.github/workflows/alerting-heartbeat.yml` asks the public Alertmanager for a
+live `Watchdog`, the alert that always fires. It opens the issue "Cluster
+alerting is down", assigned to the owner, when five tries a minute apart find
+none, and closes it when alerting returns. The issue says which it saw:
+
+- *could not be reached* or *HTTP 5xx*: Alertmanager, the gateway, the node or
+  the home connection is down.
+- *no live Watchdog*: Alertmanager is up, but Prometheus is not evaluating
+  rules or cannot reach it. Check the Prometheus pod first.
+- *refused this check's login*: the `ALERTMANAGER_USER` and
+  `ALERTMANAGER_PASSWORD` repository secrets no longer match
+  `kv/alertmanager`. Alerting may be fine, but the check is blind.
+
+A pass does not prove that Discord accepted a message. GitHub also starts
+scheduled runs late and skips some, so this catches an outage of hours, not
+minutes.
 
 **Volumes that latch read-only — `FilesystemReadOnly`, `CSIVolumeStagingFailing`:**
 
