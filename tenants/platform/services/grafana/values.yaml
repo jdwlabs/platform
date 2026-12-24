@@ -74,6 +74,10 @@ sidecar:
     label: grafana_dashboard
     labelValue: "1"
     searchNamespace: ALL
+    # The reload call is the only reason the chart gives this container the
+    # Grafana admin login, and the sidecar sends that login to any address a
+    # dashboard ConfigMap names. Grafana rereads the files every 30s by itself.
+    skipReload: true
     provider:
       foldersFromFilesStructure: true
 
