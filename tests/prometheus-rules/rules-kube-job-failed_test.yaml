@@ -357,7 +357,7 @@ tests:
               owner_name: watchdog
             exp_annotations:
               summary: "CronJob ns/watchdog is failing intermittently"
-              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once the window holds fewer than 3 failures or no success between them."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 32m
         alertname: KubeJobFailed
@@ -371,7 +371,7 @@ tests:
               owner_name: watchdog
             exp_annotations:
               summary: "CronJob ns/watchdog is failing intermittently"
-              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once the window holds fewer than 3 failures or no success between them."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 367m
         alertname: CronJobFailingIntermittently
@@ -522,7 +522,7 @@ tests:
               owner_name: watchdog
             exp_annotations:
               summary: "CronJob ns/watchdog is failing intermittently"
-              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once the window holds fewer than 3 failures or no success between them."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 400m
         alertname: CronJobFailingIntermittently
@@ -559,3 +559,64 @@ tests:
       - eval_time: 40m
         alertname: CronJobFailingIntermittently
         exp_alerts: []
+
+  # One Job name owned by two CronJobs in turn within the window must not
+  # break the rule for the others.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x8 _x487'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x8 _x482'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x8 _x477'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-4"}'
+        values: '_x20 1200x8 _x472'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-4",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-4",condition="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-5"}'
+        values: '_x25 1500x8 _x467'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-5",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-5",condition="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-6"}'
+        values: '_x30 1800x8 _x462'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-6",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x30 1x8 _x462'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-6",condition="true"}'
+        values: '_x30 1x8 _x462'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="manual",owner_kind="CronJob",owner_name="other-a",owner_is_controller="true"}'
+        values: '1x8 _x492'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="manual",owner_kind="CronJob",owner_name="other-b",owner_is_controller="true"}'
+        values: '_x15 1x45 _x440'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="manual"}'
+        values: '300x60 _x440'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="manual",condition="true"}'
+        values: '1x60 _x440'
+    alert_rule_test:
+      - eval_time: 32m
+        alertname: CronJobFailingIntermittently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ns
+              owner_name: watchdog
+            exp_annotations:
+              summary: "CronJob ns/watchdog is failing intermittently"
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once the window holds fewer than 3 failures or no success between them."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
