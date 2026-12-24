@@ -128,6 +128,21 @@ cases:
       severity: critical
     receivers: ['ai-sre', 'discord']
 
+  # The investigator's own alerts must not depend on it, or on the relay.
+  - name: investigator down reaches humans, not only the relay
+    labels:
+      alertname: AiSreHolmesDown
+      severity: critical
+      namespace: ai-sre
+    receivers: ['ai-sre', 'discord']
+
+  - name: failing investigations reach humans, not only the relay
+    labels:
+      alertname: AiSreHolmesInvestigationsFailing
+      severity: critical
+      namespace: ai-sre
+    receivers: ['ai-sre', 'discord']
+
   # Warning is deliberately agent-only for untenanted alerts: the chart's
   # warning population would bury the criticals in the channel the relay posts
   # investigations to. These cases are what stops that decision being widened

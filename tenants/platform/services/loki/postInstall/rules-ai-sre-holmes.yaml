@@ -1,0 +1,37 @@
+# Reads the relay's log line because the relay image running today counts a
+# failed investigation as an ordinary run.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-ai-sre-holmes
+  namespace: monitoring
+  labels:
+    loki_rule: "true"
+data:
+  ai-sre-holmes.yaml: |
+    groups:
+      - name: ai-sre-investigations
+        interval: 1m
+        rules:
+          # Single failures are ordinary (a model timeout or a 500) and have
+          # come no closer than two in two hours. Failed alerts are not
+          # deduplicated, so a lasting fault produces several in that window.
+          #
+          # The 2h count stays high long after a recovery, so a failure in the
+          # last 40m is required too. `for` is longer than that window: a short
+          # outage that has ended drops out before it can notify. It is also
+          # longer than the down alert's, so that one is already firing, and
+          # inhibiting this, in a full outage.
+          - alert: AiSreHolmesInvestigationsFailing
+            expr: |
+              sum(count_over_time({namespace="ai-sre", container="relay"} |= "holmes investigation failed" [2h])) >= 3
+              and
+              sum(count_over_time({namespace="ai-sre", container="relay"} |= "holmes investigation failed" [40m])) > 0
+            for: 50m
+            labels:
+              severity: critical
+              namespace: ai-sre
+            annotations:
+              summary: "Alert investigations keep failing"
+              description: "{{ $value }} investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
