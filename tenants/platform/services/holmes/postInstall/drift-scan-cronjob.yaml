@@ -18,9 +18,9 @@
 # 500s with "analysis: Input should be a valid string"), without ever
 # attempting a tool call -- a model-capability/prompt-complexity edge, not a
 # wiring bug (a trivial no-tool ask to the same model succeeds every time).
-# The job treats that as "inconclusive" and retries next hour rather than
-# failing loudly; a stronger small tool-calling model (the plan's original
-# placeholder was Qwen) is the real fix, left for a follow-up.
+# Tool-heavy scans can also overflow the model's context window and 500. Both
+# fail the Job like any other HTTP error: a status code cannot tell them from a
+# broken caller, and a scan that did not run must not read as a clean one.
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -127,7 +127,7 @@ spec:
                   if [ "$http_code" != "200" ]; then
                     echo "drift-scan: inconclusive (holmes returned HTTP $http_code), retrying next hour"
                     cat /tmp/resp.json
-                    exit 0
+                    exit 1
                   fi
 
                   analysis=$(jq -r '.analysis // empty' /tmp/resp.json)
