@@ -3,8 +3,14 @@
 # A backup nobody has restored is a hope. While backups are not enabled the job
 # does nothing and exits 0; the alerts that read it (rules-cnpg-archive.yaml)
 # are themselves guarded on the plugin's metrics, so a skipped run is not what
-# keeps them quiet. The throwaway Cluster is created and deleted by the job,
-# which is why the Role below may create and delete Clusters in this namespace.
+# keeps them quiet.
+#
+# One pod, four steps, so no Role has to read Secrets, create Jobs or exec:
+# `restore` creates the throwaway Cluster and waits for it; `check` is psql
+# logging in with the throwaway's superuser password through an ordinary
+# secretKeyRef (the kubelet resolves it when that step starts, after the Secret
+# exists); `cleanup` deletes the Cluster whatever the check found; `verdict`
+# turns the check's result into the pod's exit status.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -17,7 +23,8 @@ metadata:
   name: postgresql-cluster-non-restore-test
   namespace: database
 rules:
-  # `create` cannot be limited by name; everything after it can.
+  # `create` cannot be limited by name; everything after it can. No rule here
+  # reaches Secrets, Jobs, pods or exec.
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["clusters"]
     verbs: ["create"]
@@ -33,21 +40,6 @@ rules:
   - apiGroups: ["postgresql.cnpg.io"]
     resources: ["backups"]
     verbs: ["list"]
-  # The data check runs as a Job rather than an exec into the throwaway pod,
-  # so the Role needs no pods/exec. Pods are listed only to read that Job's log.
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    verbs: ["create"]
-  - apiGroups: ["batch"]
-    resources: ["jobs"]
-    resourceNames: ["restore-test-non-check"]
-    verbs: ["get", "list", "watch", "delete"]
-  - apiGroups: [""]
-    resources: ["pods"]
-    verbs: ["get", "list"]
-  - apiGroups: [""]
-    resources: ["pods/log"]
-    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -92,15 +84,15 @@ spec:
             runAsGroup: 65534
             seccompProfile:
               type: RuntimeDefault
-          containers:
-            - name: restore-test
+          initContainers:
+            - name: restore
               image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
-              securityContext:
+              securityContext: &sc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
                 capabilities:
                   drop: ["ALL"]
-              resources:
+              resources: &res
                 requests:
                   cpu: 50m
                   memory: 64Mi
@@ -116,13 +108,11 @@ spec:
                   value: restore-test-non
                 - name: NS
                   value: database
-                - name: CHECK_DB
-                  value: jdwlabs_non
-                - name: MIN_DB_BYTES
-                  value: "4194304"
               volumeMounts:
                 - name: tmp
                   mountPath: /tmp
+                - name: work
+                  mountPath: /work
               command: ["/bin/bash", "-c"]
               args:
                 - |
@@ -136,6 +126,7 @@ spec:
                     -o jsonpath="{.spec.plugins[?(@.name==\"$PLUGIN\")].name}")
                   if [ -z "$ENTRY" ]; then
                     echo "SKIP: $SRC has no $PLUGIN plugin; backups are not enabled, nothing to restore"
+                    echo skip > /work/result
                     exit 0
                   fi
                   ARCHIVER=$(kubectl -n "$NS" get cluster "$SRC" \
@@ -164,11 +155,9 @@ spec:
                   SIZE=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.spec.storage.size}')
                   CLASS=$(kubectl -n "$NS" get cluster "$SRC" -o jsonpath='{.spec.storage.storageClass}')
 
-                  cleanup() {
-                    kubectl -n "$NS" delete job "$TEST-check" --ignore-not-found --wait=false || true
-                    kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=false || true
-                  }
-                  trap cleanup EXIT
+                  # Only reached with a throwaway to clean up; the cleanup step
+                  # covers the success path.
+                  trap 'kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=false || true' EXIT
                   # A leftover from a run that was killed mid-way.
                   kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=true --timeout=300s
 
@@ -183,7 +172,7 @@ spec:
                     namespace: $NS
                   spec:
                     instances: 1
-                    # Lets the check Job log in; the throwaway is deleted at the end.
+                    # Lets the check step log in; the throwaway is deleted at the end.
                     enableSuperuserAccess: true
                     imageName: $IMAGE
                     storage:
@@ -208,75 +197,88 @@ spec:
                   YAML
 
                   # Kept under the Job's activeDeadlineSeconds so a slow restore
-                  # fails here and the cleanup trap still runs.
+                  # fails here and the trap still runs.
                   kubectl -n "$NS" wait --for=condition=Ready "cluster/$TEST" --timeout=3600s
-                  ELAPSED=$(( $(date +%s) - START ))
-                  echo "restore to Ready took ${ELAPSED}s"
-
-                  # The check runs in a Job so this pod needs no exec rights. It
-                  # logs in as the throwaway's superuser. Statistics are reset by
-                  # recovery, so n_live_tup says nothing; the catalog and the
-                  # size on disk survive it.
-                  kubectl -n "$NS" delete job "$TEST-check" --ignore-not-found --wait=true --timeout=60s
-                  kubectl -n "$NS" apply -f - <<YAML
-                  apiVersion: batch/v1
-                  kind: Job
-                  metadata:
-                    name: $TEST-check
-                    namespace: $NS
-                  spec:
-                    backoffLimit: 0
-                    activeDeadlineSeconds: 300
-                    template:
-                      spec:
-                        restartPolicy: Never
-                        automountServiceAccountToken: false
-                        securityContext:
-                          runAsNonRoot: true
-                          runAsUser: 999
-                          seccompProfile:
-                            type: RuntimeDefault
-                        containers:
-                          - name: psql
-                            image: postgres:17@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
-                            securityContext:
-                              allowPrivilegeEscalation: false
-                              readOnlyRootFilesystem: true
-                              capabilities:
-                                drop: ["ALL"]
-                            resources:
-                              requests:
-                                cpu: 50m
-                                memory: 64Mi
-                              limits:
-                                cpu: 200m
-                                memory: 128Mi
-                            env:
-                              - name: PGHOST
-                                value: $TEST-rw
-                              - name: PGUSER
-                                value: postgres
-                              - name: PGDATABASE
-                                value: $CHECK_DB
-                              - name: PGPASSWORD
-                                valueFrom:
-                                  secretKeyRef:
-                                    name: $TEST-superuser
-                                    key: password
-                            command: ["psql", "-Atc", "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema')) || ' ' || pg_database_size(current_database())"]
-                  YAML
-                  kubectl -n "$NS" wait --for=condition=complete "job/$TEST-check" --timeout=300s
-                  RESULT=$(kubectl -n "$NS" logs "job/$TEST-check" | tail -1)
-                  TABLES=${RESULT% *}
-                  BYTES=${RESULT#* }
-                  for v in "$TABLES" "$BYTES"; do
-                    case "$v" in ''|*[!0-9]*) echo "FAIL: unreadable check result '$RESULT'" >&2; exit 1 ;; esac
-                  done
-                  echo "restored $CHECK_DB: $TABLES tables, $BYTES bytes (floor $MIN_DB_BYTES)"
+                  echo "restore to Ready took $(( $(date +%s) - START ))s"
+                  echo restored > /work/result
+                  trap - EXIT
+            - name: check
+              image: postgres:17@sha256:f4c66b820c6f974249089d3d16d86a3698eae11e8746eb6644b2271031e91232
+              securityContext: *sc
+              resources: *res
+              env:
+                - name: PGHOST
+                  value: restore-test-non-rw
+                - name: PGUSER
+                  value: postgres
+                - name: PGDATABASE
+                  value: jdwlabs_non
+                - name: MIN_DB_BYTES
+                  value: "4194304"
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: restore-test-non-superuser
+                      key: password
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  # Never fails the pod: the cleanup step must run whatever this finds.
+                  if [ "$(cat /work/result)" != restored ]; then echo "nothing to check"; exit 0; fi
+                  # Statistics are reset by recovery, so n_live_tup says nothing;
+                  # the catalog and the size on disk survive it.
+                  SQL="SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog','information_schema'))
+                    || ' ' || pg_database_size(current_database())"
+                  OUT=$(psql -Atc "$SQL" 2>&1) || { echo "psql failed: $OUT"; echo "fail: psql" > /work/result; exit 0; }
+                  TABLES=${OUT% *}; BYTES=${OUT#* }
+                  case "$TABLES$BYTES" in ''|*[!0-9]*) echo "unreadable result: $OUT"; echo "fail: unreadable result" > /work/result; exit 0 ;; esac
+                  echo "restored $PGDATABASE: $TABLES tables, $BYTES bytes (floor $MIN_DB_BYTES)"
                   if [ "$TABLES" -eq 0 ] || [ "$BYTES" -lt "$MIN_DB_BYTES" ]; then
-                    echo "FAIL: restored $CHECK_DB is empty or far smaller than expected" >&2
-                    exit 1
+                    echo "fail: restored $PGDATABASE is empty or far smaller than expected" > /work/result
+                  else
+                    echo pass > /work/result
                   fi
+            - name: cleanup
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              securityContext: *sc
+              resources: *res
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: TEST
+                  value: restore-test-non
+                - name: NS
+                  value: database
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  kubectl -n "$NS" delete cluster "$TEST" --ignore-not-found --wait=true --timeout=600s
+          containers:
+            - name: verdict
+              image: alpine/k8s:1.36.5@sha256:094adf64cdc4827377cdbe7ea5747472ce115f9fbc64a4e35970ec66777f9a00
+              securityContext: *sc
+              resources: *res
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  R=$(cat /work/result)
+                  case "$R" in
+                    skip) echo "SKIP: backups not enabled" ;;
+                    pass) echo "PASS: restore and data check succeeded" ;;
+                    *) echo "FAIL: $R" >&2; exit 1 ;;
+                  esac
           volumes:
             - name: tmp
+              emptyDir: {}
+            - name: work
               emptyDir: {}
