@@ -1,0 +1,201 @@
+# Unit tests for the Anthropic API credit alerts.
+#
+# promtool starts time() at the Unix epoch, so a cycle end of 864000 is ten
+# days after the test starts. The refresh timestamp is stepped with the clock
+# where a test needs a live exporter.
+rule_files:
+  - rules/anthropic-spend-rules.yaml
+evaluation_interval: 1m
+tests:
+  # Mid-cycle, 60% spent across two series, refreshing and scraped.
+  - interval: 1m
+    name: ordinary spend is silent
+    input_series:
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="agents",model="m1"}'
+        values: '40+0x300'
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="default",model="m2"}'
+        values: '20+0x300'
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x300'
+      - series: 'jdwlabs_anthropic_cycle_end_timestamp_seconds{instance="a"}'
+        values: '864000+0x300'
+      - series: 'jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds{instance="a"}'
+        values: '0+60x300'
+      - series: 'up{job="anthropic-spend-exporter",namespace="monitoring"}'
+        values: '1+0x300'
+    alert_rule_test:
+      - eval_time: 4h
+        alertname: AnthropicCreditSpend
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: AnthropicSpendExporterStale
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: AnthropicSpendExporterTargetDown
+        exp_alerts: []
+
+  # 85% is a warning; past 100% the critical joins it, and the router's
+  # inhibit rule is what hides the warning then.
+  - interval: 1m
+    name: spend crosses both thresholds
+    input_series:
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="agents",model="m1"}'
+        values: '50+0x240'
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="default",model="m2"}'
+        values: '35+0x120 53+0x120'
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x240'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: AnthropicCreditSpend
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "85% of this cycle's Anthropic API credit is spent"
+              description: "Spend is counted through the last finished UTC day, so the real figure is higher. The Anthropic spend dashboard shows which workspace and model it went to."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+      - eval_time: 3h
+        alertname: AnthropicCreditSpend
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "103% of this cycle's Anthropic API credit is spent"
+              description: "Spend is counted through the last finished UTC day, so the real figure is higher. The Anthropic spend dashboard shows which workspace and model it went to."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "This cycle's Anthropic API credit is used up (103% spent)"
+              description: "Until the cycle renews, further API use may be refused or billed. The Anthropic spend dashboard shows which workspace and model it went to."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+  # Two pods overlap in a rollout and both report 45 of 100. Adding them up
+  # would read 90 and warn.
+  - interval: 1m
+    name: a rollout does not double the spend
+    input_series:
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="agents",model="m1"}'
+        values: '45+0x120'
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="b",workspace="agents",model="m1"}'
+        values: '45+0x120'
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x120'
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="b"}'
+        values: '100+0x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: AnthropicCreditSpend
+        exp_alerts: []
+
+  # Nothing spent, so no cost series exists at all. The cycle ends 5d 2h in:
+  # silent before the five-day window opens at 2h, and quiet again once the
+  # cycle is over.
+  - interval: 5m
+    name: an unused credit is reported before it expires
+    input_series:
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x1500'
+      - series: 'jdwlabs_anthropic_cycle_end_timestamp_seconds{instance="a"}'
+        values: '439200+0x1500'
+      - series: 'jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds{instance="a"}'
+        values: '0+300x1500'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts:
+          - exp_labels:
+              severity: info
+            exp_annotations:
+              summary: "Only 0% of this cycle's Anthropic API credit is used, and it expires within 5 days"
+              description: "Unused credit does not carry over to the next cycle."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+      - eval_time: 123h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts: []
+
+  # Never read a report: no cycle window, refresh time still 0. That is a
+  # broken exporter, not an unused credit.
+  - interval: 1m
+    name: an exporter that never refreshed is stale, not unused
+    input_series:
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x240'
+      - series: 'jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds{instance="a"}'
+        values: '0+0x240'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AnthropicSpendExporterStale
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: AnthropicSpendExporterStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "anthropic-spend-exporter has not read the cost report in over 2 hours"
+              description: "The spend figures are frozen and the credit alerts are blind. The exporter's log names the API error: 401 or 403 means the key was revoked, or is not allowed to read the organization's cost report."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+  # Refreshes stop at 1h with the cycle nearly over. The old low figure must
+  # not be read as an unused credit once it is stale.
+  - interval: 1m
+    name: a frozen figure is not reported as unused
+    input_series:
+      - series: 'jdwlabs_anthropic_cycle_cost_usd{instance="a",workspace="agents",model="m1"}'
+        values: '10+0x480'
+      - series: 'jdwlabs_anthropic_credit_budget_usd{instance="a"}'
+        values: '100+0x480'
+      - series: 'jdwlabs_anthropic_cycle_end_timestamp_seconds{instance="a"}'
+        values: '172800+0x480'
+      - series: 'jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds{instance="a"}'
+        values: '0+60x60 3600+0x420'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts:
+          - exp_labels:
+              severity: info
+            exp_annotations:
+              summary: "Only 10% of this cycle's Anthropic API credit is used, and it expires within 5 days"
+              description: "Unused credit does not carry over to the next cycle."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+      - eval_time: 5h
+        alertname: AnthropicCreditExpiringUnused
+        exp_alerts: []
+
+  - interval: 1m
+    name: a lost target fires whether it fails or vanishes
+    input_series:
+      - series: 'up{job="anthropic-spend-exporter",namespace="monitoring"}'
+        values: '1+0x30 0+0x60 _x120'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: AnthropicSpendExporterTargetDown
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: AnthropicSpendExporterTargetDown
+        exp_alerts:
+          - exp_labels: &down
+              severity: warning
+              job: anthropic-spend-exporter
+              namespace: monitoring
+            exp_annotations: &down_text
+              summary: "anthropic-spend-exporter metrics are not being scraped"
+              description: "Prometheus has not scraped anthropic-spend-exporter for 15m, or the target is gone. The credit alerts are blind until it is back."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+      - eval_time: 180m
+        alertname: AnthropicSpendExporterTargetDown
+        exp_alerts:
+          - exp_labels: *down
+            exp_annotations: *down_text

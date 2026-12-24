@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: anthropic-spend-exporter
+  namespace: monitoring
+  labels:
+    app: anthropic-spend-exporter
+  annotations:
+    # Both values are read once at startup; a rotated key in Vault would
+    # otherwise sit unused until the pod happened to restart.
+    secret.reloader.stakater.com/reload: "anthropic-spend-exporter"
+spec:
+  # Single replica: a second one would poll the same report and add an
+  # identical copy of every series.
+  replicas: 1
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: anthropic-spend-exporter
+  template:
+    metadata:
+      labels:
+        app: anthropic-spend-exporter
+    spec:
+      # Holds an organization-wide admin key and never talks to the API server.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # The image's USER is a name, and kubelet cannot verify runAsNonRoot
+        # against a name, so the numeric UID has to be given here.
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: jdwlabs/anthropic-spend-exporter:0.0.4@sha256:ef05e065b387be8634e87b31574b912372a2fae2a8093a5267a2d3f18b2f5df9
+          ports:
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: anthropic-spend-exporter
+          env:
+            - name: PORT
+              value: "9090"
+            - name: CREDIT_BUDGET_USD
+              value: "100"
+            # The cost report gains a day only after that UTC day ends, so a
+            # faster poll would re-read the same figures.
+            - name: REFRESH_INTERVAL
+              value: "30m"
+            - name: GOMEMLIMIT
+              value: "48MiB"
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi

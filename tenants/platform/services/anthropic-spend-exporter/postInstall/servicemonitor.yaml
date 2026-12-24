@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: anthropic-spend-exporter-metrics
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app: anthropic-spend-exporter
+  namespaceSelector:
+    matchNames:
+      - monitoring
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s

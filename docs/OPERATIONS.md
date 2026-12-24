@@ -764,7 +764,8 @@ only — deliberately, because mirroring the chart's warning population into
 Discord as well would bury the criticals. A `warning` that *does* carry a
 `tenant` label also reaches Discord, via its tenant route; see "Tenant alert
 routing" below. Anything else (`info`, no `severity`) falls through to the root
-`discord` receiver. `Watchdog` and `InfoInhibitor` are dropped at `null`
+`discord` receiver. `AnthropicCredit*` alerts go to Discord only, whatever
+their severity. `Watchdog` and `InfoInhibitor` are dropped at `null`
 routes that sit at the top of the list, so they are dropped whatever other
 labels they carry. A `continue: true` route resumes at the next *sibling*
 only; it never falls back to the parent's receiver, so an alert that matches a

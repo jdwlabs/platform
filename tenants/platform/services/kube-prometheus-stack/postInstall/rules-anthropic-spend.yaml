@@ -1,0 +1,96 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: anthropic-spend-rules
+  namespace: monitoring
+spec:
+  groups:
+    # The API credit is a fixed amount per billing cycle and what is left at
+    # the end is lost, so both running out and barely using it are worth a
+    # message.
+    #
+    # Every AnthropicCredit* alert goes to a person only. The router matches on
+    # that prefix to keep them from the AI-SRE relay, which has no fault to
+    # investigate here. A new budget alert has to keep the prefix.
+    - name: anthropic-credit
+      rules:
+        # sum by (instance), then max: during a rollout two pods export the
+        # same cycle, and a plain sum would double the spend.
+        - alert: AnthropicCreditSpend
+          expr: |
+            100 * max(sum by (instance) (jdwlabs_anthropic_cycle_cost_usd))
+            / max(jdwlabs_anthropic_credit_budget_usd) >= 80
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $value | printf \"%.0f\" }}% of this cycle's Anthropic API credit is spent"
+            description: "Spend is counted through the last finished UTC day, so the real figure is higher. The Anthropic spend dashboard shows which workspace and model it went to."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+        # Same alertname on purpose: the router already lets a critical
+        # silence the warning that shares its name.
+        - alert: AnthropicCreditSpend
+          expr: |
+            100 * max(sum by (instance) (jdwlabs_anthropic_cycle_cost_usd))
+            / max(jdwlabs_anthropic_credit_budget_usd) >= 100
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "This cycle's Anthropic API credit is used up ({{ $value | printf \"%.0f\" }}% spent)"
+            description: "Until the cycle renews, further API use may be refused or billed. The Anthropic spend dashboard shows which workspace and model it went to."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+        # `or vector(0)` because a cycle with no spend exports no cost series
+        # at all, which is the case this alert most needs to see. The window
+        # and refresh clauses keep it quiet on a pod that has never read a
+        # report, or is still showing an old one.
+        - alert: AnthropicCreditExpiringUnused
+          expr: |
+            (
+              100 * (max(sum by (instance) (jdwlabs_anthropic_cycle_cost_usd)) or vector(0))
+              / max(jdwlabs_anthropic_credit_budget_usd) < 50
+            )
+            and on () (max(jdwlabs_anthropic_cycle_end_timestamp_seconds) - time() < 5 * 86400)
+            and on () (max(jdwlabs_anthropic_cycle_end_timestamp_seconds) - time() > 0)
+            and on () (time() - max(jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds) < 7200)
+          for: 1h
+          labels:
+            severity: info
+          annotations:
+            summary: "Only {{ $value | printf \"%.0f\" }}% of this cycle's Anthropic API credit is used, and it expires within 5 days"
+            description: "Unused credit does not carry over to the next cycle."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+    # The two below are about the exporter, not the money, so they take the
+    # ordinary warning route.
+    - name: anthropic-spend-exporter
+      rules:
+        # Costs move only when a refresh succeeds, so a revoked key leaves the
+        # last figure on display. The gauge starts at 0, which makes a pod that
+        # has never read a report fire too. 2h is four missed refreshes.
+        - alert: AnthropicSpendExporterStale
+          expr: |
+            time() - max(jdwlabs_anthropic_spend_exporter_last_refresh_timestamp_seconds) > 7200
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "anthropic-spend-exporter has not read the cost report in over 2 hours"
+            description: "The spend figures are frozen and the credit alerts are blind. The exporter's log names the API error: 401 or 403 means the key was revoked, or is not allowed to read the organization's cost report."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"
+
+        # absent() is the half that matters when the ServiceMonitor stops
+        # selecting the Service: `up` then vanishes instead of reading 0.
+        - alert: AnthropicSpendExporterTargetDown
+          expr: |
+            up{job="anthropic-spend-exporter", namespace="monitoring"} == 0
+            or absent(up{job="anthropic-spend-exporter", namespace="monitoring"})
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "anthropic-spend-exporter metrics are not being scraped"
+            description: "Prometheus has not scraped anthropic-spend-exporter for 15m, or the target is gone. The credit alerts are blind until it is back."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/observability/ANTHROPIC-SPEND.md#alerts"

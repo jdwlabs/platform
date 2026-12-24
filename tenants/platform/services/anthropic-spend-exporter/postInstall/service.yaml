@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: anthropic-spend-exporter
+  namespace: monitoring
+  labels:
+    app: anthropic-spend-exporter
+spec:
+  type: ClusterIP
+  selector:
+    app: anthropic-spend-exporter
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP

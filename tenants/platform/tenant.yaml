@@ -362,6 +362,18 @@ services:
     postInstall: false
     syncWave: 2
 
+  # Spend against the monthly Anthropic API credit, which is lost if unused and
+  # stops API work if it runs out. rawManifests: single-tenant poller against an
+  # in-house image.
+  - name: anthropic-spend-exporter
+    chart: ""
+    repo: ""
+    revision: ""
+    namespace: monitoring
+    rawManifests: true
+    postInstall: false
+    syncWave: 2
+
   # Distributed tracing backend. Single-binary Tempo chart now lives in the
   # grafana-community repo (grafana/helm-charts copy is deprecated).
   # No postInstall: Tempo has no auth of its own, so it gets no gateway route

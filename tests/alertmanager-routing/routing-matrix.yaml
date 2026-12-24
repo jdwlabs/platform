@@ -233,6 +233,33 @@ cases:
       cnpg_cluster: platform-postgresql-cluster-prd
     receivers: ['ai-sre']
 
+  # The agent has no fault to investigate in a budget alert, so no severity
+  # may reach it. The exporter's own health alerts share the first
+  # word but not the prefix, and stay on the ordinary route.
+  - name: credit nearly spent reaches humans only
+    labels:
+      alertname: AnthropicCreditSpend
+      severity: warning
+    receivers: ['discord']
+
+  - name: credit used up reaches humans only, and once
+    labels:
+      alertname: AnthropicCreditSpend
+      severity: critical
+    receivers: ['discord']
+
+  - name: credit expiring unused reaches humans only
+    labels:
+      alertname: AnthropicCreditExpiringUnused
+      severity: info
+    receivers: ['discord']
+
+  - name: spend exporter gone stale reaches the agent only
+    labels:
+      alertname: AnthropicSpendExporterStale
+      severity: warning
+    receivers: ['ai-sre']
+
   # Tenant routes own their tenant's alerts at every severity, which is what
   # keeps them free to point at a per-tenant channel later.
   - name: jdwlabs warning reaches the agent and the tenant route
