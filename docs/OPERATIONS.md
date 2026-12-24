@@ -548,7 +548,7 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 | `PostgresBackupProducerAbsent` / `LitellmDbBackupProducerAbsent` (critical) | Nothing publishes that job's freshness gauges, so its stale, empty and size-floor alerts cannot fire. Check the `<job>-exporter` Deployment, Service and ServiceMonitor in the job's namespace. Not evidence that backups are running: the exporter publishes whether or not they are. |
 | `PostgresBackupPlaceholderStuck` / `LitellmDbBackupPlaceholderStuck` (critical) | The exporter is up but has served placeholder state (`backup_state_reported 0`) for over 26h — four scheduled runs at the 6h cadence — so `BackupArtifactStale` and `BackupArtifactEmpty` are suppressed for it and nothing has been watching the artifact. This is the escalation of `BackupStateNeverReported` (warning) for the two database dumps: past a full day a placeholder payload cannot be a fresh exporter waiting on its first run. State is not reaching the exporter either way — check the job's last runs, then its `…-metrics` ConfigMap in the job's namespace. Unlike `JdwillmsenMinecraftBackupVisibilityLost` it does not require a past successful run: a dump that has never published leaves the artifact equally unwatched, and `CronJobNeverSucceeded` / the `…CronJobAbsent` criticals describe the schedule side. |
 | `CNPGWALArchiveStale` / `CNPGWALArchiveFailing` / `CNPGWALVolumeUsageHigh` | Staged for WAL archiving with the barman-cloud plugin and inert until a cluster has it attached (§3, Backups). Stale: no segment archived from the primary for 15m, so point-in-time recovery stops at the last one. Failing: archive attempts have been failing for 15m; read the plugin sidecar's log and check the ObjectStore's credentials and space. Volume: pg_wal is over 70% of the data volume, usually a stuck archive or an inactive slot (`CNPGReplicationSlotInactive`). |
-| A pod reports `Read-only file system` while every layer above the kernel looks healthy | The filesystem is latched read-only without `/proc/mounts` ever changing: since Linux 6.12 ext4's error handler sets an internal emergency-RO bit instead of `SB_RDONLY`, so `node_filesystem_readonly` stays 0, the `VolumeAttachment` stays `true`, and the CSI node pod logs nothing. The evidence is in the node's kernel ring buffer only. Query it in Loki: `{job="integrations/talos/kernel", node="<node>"} \|~ "(?i)ext4-fs error"`. `NodeKernelFilesystemFault` fires on this within a minute; if it did not, check the collector is receiving at all before trusting the absence. **Not the Minecraft world volume:** copy the world off first and never delete that pod, see [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only). For anything else, recovery is a remount, which in practice means deleting the pod (and, if the journal aborted, detaching/reattaching the volume). |
+| A pod reports `Read-only file system` while every layer above the kernel looks healthy | The filesystem is latched read-only without `/proc/mounts` ever changing: since Linux 6.12 ext4's error handler sets an internal emergency-RO bit instead of `SB_RDONLY`, so `node_filesystem_readonly` stays 0, the `VolumeAttachment` stays `true`, and the CSI node pod logs nothing. The evidence is in the node's kernel ring buffer only. Query it in Loki: `{job="integrations/talos/kernel", node="<node>"} \|~ "(?i)ext4-fs error"`. `NodeKernelFilesystemFault` fires on this within a minute, but only for a node that ships its kernel log (see "Node kernel logs" in §8); check the node is sending before trusting the absence. **Not the Minecraft world volume:** copy the world off first and never delete that pod, see [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only). For anything else, recovery is a remount, which in practice means deleting the pod (and, if the journal aborted, detaching/reattaching the volume). |
 
 ## 6. Non-interactive / CI mode
 
@@ -719,11 +719,22 @@ that same node, and the `node` label is only meaningful because of that. The
 stream carries `facility`, `priority` and `level` as structured metadata, so
 filter on those with `| priority="crit"` rather than expecting stream labels.
 
-An empty result for `{job="integrations/talos/kernel"}` means the pipeline is
-down, not that the kernel is quiet — a healthy node emits lines steadily.
-Check, in order: the Talos side is still configured to push (the endpoint is on
-the kernel command line, so it survives only as long as the machine config
-does), then the DaemonSet pod on that node.
+> **The `NodeKernel*` fault alerts are blind until the nodes have their
+> `KmsgLogConfig`.** The platform side only listens. Each node needs the
+> document applied from `jdwlabs/infrastructure` ("Kernel log rollout plan" in
+> its `docs/OPERATIONS.md`), and until then an empty result and a quiet alert
+> say nothing about that node.
+
+`NodeKernelLogsMissing` names a node whose collector has taken in no kernel
+line for 24h. It counts lines at the `alloy-logs` listener, so it does not
+prove they reached Loki. It stays inactive until some node has sent a line more
+than a day ago, so it starts by itself with the rollout: a day after the first
+node, it names every node still unconfigured. It goes inactive again if no node
+sends anything for 14 days.
+
+When it fires, or when `{job="integrations/talos/kernel"}` is empty, check in
+order: the node's `talosctl -n <node-ip> get kmsglogconfig -o yaml`, then the
+`alloy-logs` pod on that node.
 
 The receiving port is unauthenticated and bound on every node address (Talos
 offers no auth for log shipping, and the collector chart cannot express a
@@ -1155,7 +1166,7 @@ comparison point for what a genuinely live signal looks like:
 | PVC `status.phase == Bound` | Point-in-time | ArgoCD's built-in per-resource health assessment, rolled into `checkAllApplicationsHealthy` (`cli/internal/cluster/checks.go`) — the "applications" row `platformctl cluster status` prints, and the Healthy/Degraded badge ArgoCD's UI shows | The one place in this repo a bind-time success reads as "Healthy" with no live signal behind it. ArgoCD's `PersistentVolumeClaim` health assessment is built into the tool, not configurable per-field from here — overriding it is a separate, larger piece of work than this decision covers, so it is named as an open gap rather than left silent |
 | `node_filesystem_readonly` (`FilesystemReadOnly`) | Live | `storage-integrity` `PrometheusRule` | Live but partial — misses the emergency-RO bit on 6.12+ kernels; caveat documented above |
 | `csi_operations_seconds_count` (`CSIVolumeStagingFailing`) | Live | `storage-integrity` `PrometheusRule` | Live but only sees a failing *recovery*, never the initial latch; caveat documented above |
-| Kernel ring buffer (`NodeKernelFilesystemFault`, `NodeKernelISCSISessionRecovery`) | Live | Loki ruler, `rules-node-kernel.yaml` | Reads the kernel directly; does not depend on the CSI layer noticing anything |
+| Kernel ring buffer (`NodeKernelFilesystemFault`, `NodeKernelISCSISessionRecovery`) | Blind until the nodes apply `KmsgLogConfig` | Loki ruler, `rules-node-kernel.yaml` | Reads the kernel directly; does not depend on the CSI layer noticing anything |
 | `jdwillmsen-minecraft-fwb-prd-volume-recovery` CronJob presence/success | Live | `JdwillmsenMinecraftVolumeRecoveryAbsent` / `...Failing` | Watches the check that reports a latch, not the latch itself |
 | `vault-pod` readiness | Live | `checkVaultPodReady` (`cli/internal/cluster/checks.go`) | Continuously-probed seal state, not pod phase — documented under Vault above |
 
