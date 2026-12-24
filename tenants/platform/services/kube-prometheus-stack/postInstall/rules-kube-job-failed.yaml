@@ -29,8 +29,9 @@ spec:
     # Known trade-off: when a failure is followed by a successful run that
     # completes within 15 minutes (any schedule of about 15 minutes or less),
     # the failure clears before `for:` elapses, so alternating failures no
-    # longer page here. A run of consecutive failures
-    # still does, and CronJobLastRunDidNotSucceed covers a failing latest run.
+    # longer page here. CronJobFailingIntermittently below covers that case. A
+    # run of consecutive failures still pages here, and
+    # CronJobLastRunDidNotSucceed covers a failing latest run.
     - name: kubernetes-apps-jobs
       rules:
         - alert: KubeJobFailed
@@ -65,3 +66,60 @@ spec:
             summary: Job failed to complete.
             description: "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete. A later successful run of its CronJob clears this; otherwise delete the Job after investigation."
             runbook_url: https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed
+
+    # A CronJob that alternates between failing and succeeding stays quiet in
+    # every other rule: each success clears KubeJobFailed and refreshes the
+    # last-success time the freshness rules read.
+    #
+    # A success between the first and last failure is required, not just a
+    # failure count. A solid outage already pages through the rules above, and
+    # counting it here would file a second ticket for the same cause.
+    #
+    # The recorded values are Job start times in Unix seconds. Range lookups
+    # keep Jobs that a history limit or TTL has already deleted; the start time
+    # filter drops the opposite case, an old failed Job that nothing cleans up
+    # and that would otherwise count as recent forever.
+    - name: cronjob-intermittent-failures
+      rules:
+        - record: namespace_job_owner:cronjob_failed_start_time_seconds:6h
+          expr: |
+            (
+              max by (namespace, job_name) (max_over_time(kube_job_status_start_time{job="kube-state-metrics"}[6h]))
+              > time() - 6 * 3600
+            )
+            * on (namespace, job_name) group_left (owner_name)
+            max by (namespace, job_name, owner_name) (
+              max_over_time(kube_job_owner{job="kube-state-metrics", owner_kind="CronJob", owner_is_controller="true"}[6h])
+            )
+            and on (namespace, job_name)
+            (max_over_time(kube_job_failed{job="kube-state-metrics", condition="true"}[6h]) > 0)
+        - record: namespace_job_owner:cronjob_complete_start_time_seconds:6h
+          expr: |
+            (
+              max by (namespace, job_name) (max_over_time(kube_job_status_start_time{job="kube-state-metrics"}[6h]))
+              > time() - 6 * 3600
+            )
+            * on (namespace, job_name) group_left (owner_name)
+            max by (namespace, job_name, owner_name) (
+              max_over_time(kube_job_owner{job="kube-state-metrics", owner_kind="CronJob", owner_is_controller="true"}[6h])
+            )
+            and on (namespace, job_name)
+            (max_over_time(kube_job_complete{job="kube-state-metrics", condition="true"}[6h]) > 0)
+        - alert: CronJobFailingIntermittently
+          expr: |
+            count by (namespace, owner_name) (namespace_job_owner:cronjob_failed_start_time_seconds:6h) >= 3
+            and on (namespace, owner_name)
+            (
+              namespace_job_owner:cronjob_complete_start_time_seconds:6h
+              > on (namespace, owner_name) group_left
+              min by (namespace, owner_name) (namespace_job_owner:cronjob_failed_start_time_seconds:6h)
+              < on (namespace, owner_name) group_left
+              max by (namespace, owner_name) (namespace_job_owner:cronjob_failed_start_time_seconds:6h)
+            )
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "CronJob {{ $labels.namespace }}/{{ $labels.owner_name }} is failing intermittently"
+            description: "{{ $value }} runs of {{ $labels.owner_name }} failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
