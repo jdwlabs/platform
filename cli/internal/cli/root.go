@@ -97,6 +97,7 @@ func newRootWithGlobals(version string) (*cobra.Command, func(error), *Globals) 
 	cmd.AddCommand(newBootstrapCmd(g))
 	cmd.AddCommand(newClusterCmd(g))
 	cmd.AddCommand(newGitSyncCmd(g))
+	cmd.AddCommand(newObservabilityCmd(g))
 	return cmd, cleanup, g
 }
 
