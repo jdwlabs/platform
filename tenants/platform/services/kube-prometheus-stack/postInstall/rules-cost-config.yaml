@@ -1,0 +1,111 @@
+# The only place the cost model's numbers live. Every value here is an estimate
+# or a placeholder: nothing on these hosts measures wall power.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost-config-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: cost-config
+      rules:
+        # PLACEHOLDER, not a real tariff. At 1.00 a cost reads the same as its
+        # kWh, so it cannot be mistaken for a bill.
+        - record: homelab:electricity_price_usd_per_kwh
+          expr: vector(1)
+
+        # Share of a node's compute power split by CPU use; the rest is split
+        # by memory use. An allocation convention, not a measurement.
+        - record: homelab:cost_cpu_weight:ratio
+          expr: vector(0.7)
+
+        # Wall watts per physical host, idle and at full CPU. Guessed from the
+        # hardware class, so treat the absolute figure as +/-50%. pve5 excludes
+        # GPU load, which no metric here can see.
+        - record: homelab:host_power_idle_watts
+          expr: vector(12)
+          labels:
+            host: pve1
+        - record: homelab:host_power_max_watts
+          expr: vector(80)
+          labels:
+            host: pve1
+        - record: homelab:host_power_idle_watts
+          expr: vector(8)
+          labels:
+            host: pve2
+        - record: homelab:host_power_max_watts
+          expr: vector(45)
+          labels:
+            host: pve2
+        - record: homelab:host_power_idle_watts
+          expr: vector(8)
+          labels:
+            host: pve3
+        - record: homelab:host_power_max_watts
+          expr: vector(45)
+          labels:
+            host: pve3
+        - record: homelab:host_power_idle_watts
+          expr: vector(8)
+          labels:
+            host: pve4
+        - record: homelab:host_power_max_watts
+          expr: vector(45)
+          labels:
+            host: pve4
+        - record: homelab:host_power_idle_watts
+          expr: vector(100)
+          labels:
+            host: pve5
+        - record: homelab:host_power_max_watts
+          expr: vector(330)
+          labels:
+            host: pve5
+
+        # The NAS is a separate machine with no CPU-load model: a flat draw.
+        - record: homelab:nas_power_watts
+          expr: vector(60)
+
+        # Which physical host each Kubernetes node VM runs on. A node missing
+        # here has its power counted as outside the cluster.
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-4h8-zy6
+            host: pve1
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-oam-s4g
+            host: pve2
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-k3y-y3e
+            host: pve2
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-6iz-oey
+            host: pve3
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-2qd-v0u
+            host: pve3
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-fow-vbk
+            host: pve4
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-g1i-e3h
+            host: pve4
+        - record: homelab:node_host:info
+          expr: vector(1)
+          labels:
+            node: talos-lx0-6a4
+            host: pve5
