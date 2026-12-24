@@ -17,8 +17,8 @@ spec:
     # alerts that mean "nothing is being processed, or nothing can be observed"
     # are critical — at warning they would be delivered exclusively to the very
     # relay they are reporting dark, which is the one recipient guaranteed not
-    # to act on them. The two that mean "the relay is alive but producing less"
-    # stay warning: in both of those states the relay is still receiving and
+    # to act on them. Those that mean "the relay is alive but producing less"
+    # stay warning: in those states the relay is still receiving and
     # handling alerts, so it fans this one out to Discord itself, and the
     # critical route is unaffected either way.
     #
@@ -107,8 +107,42 @@ spec:
             description: "The relay skipped {{ $value }} alerts as repeats in 12h and investigated none. It is receiving traffic, so the webhook path is healthy — an open Jira ticket is likely suppressing an alert that has since become new work. Close the stale ticket or check the dedupe state."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
+        # A ticket that cannot be written is the alert's only durable record
+        # lost. Alertmanager re-notifies a firing alert every 4h, so one alert
+        # under a lasting Jira fault reaches two failures within 12h, and the
+        # 5h recency arm spans that interval and clears the alert soon after
+        # writes recover. A lone failure is left alone: the next notification
+        # retries it.
+        #
+        # The second term of each sum counts what a new relay pod recorded
+        # before its first scrape, which increase() cannot see.
+        - alert: AiSreRelayJiraWritesFailing
+          expr: |
+            (
+              (sum(increase(ai_sre_relay_jira_upsert_failures_total[12h])) or vector(0))
+              + (sum(
+                  min_over_time(ai_sre_relay_jira_upsert_failures_total[12h])
+                  unless present_over_time(ai_sre_relay_jira_upsert_failures_total[1h] offset 12h)
+                ) or vector(0))
+            ) >= 2
+            and
+            (
+              (sum(increase(ai_sre_relay_jira_upsert_failures_total[5h])) or vector(0))
+              + (sum(
+                  min_over_time(ai_sre_relay_jira_upsert_failures_total[5h])
+                  unless present_over_time(ai_sre_relay_jira_upsert_failures_total[1h] offset 5h)
+                ) or vector(0))
+            ) > 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "AI-SRE relay cannot write Jira tickets"
+            description: "{{ $value | printf \"%.0f\" }} alerts could not be filed or updated in Jira in the last 12h. They have no ticket. Check the relay log for \"jira upsert failed\", then the Jira token and project."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
         # Every rule above reads relay counters, so a broken scrape silences
-        # all three at once — the same "signal exists, nobody receives it" gap
+        # all of them at once — the same "signal exists, nobody receives it" gap
         # this ruleset closes, moved up one layer. absent() is the load-bearing
         # half: if the ServiceMonitor stops selecting the Service, `up` for
         # this job disappears entirely and the == 0 comparison matches nothing.

@@ -63,3 +63,89 @@ tests:
               summary: "Holmes, the alert investigator, is down"
               description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  # Failures at 10m, 40m and 70m, on a series that was at 0 from the start.
+  - name: three failures that then stop never page
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
+        values: '0x9 1x29 2x29 3x130'
+    alert_rule_test:
+      - eval_time: 105m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
+      - eval_time: 125m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
+
+  # A fourth failure keeps the recency arm true long enough for `for` to run.
+  - name: failures that keep arriving page
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
+        values: '0x9 1x19 2x19 3x19 4x19 5x99'
+    alert_rule_test:
+      - eval_time: 105m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+            exp_annotations:
+              summary: "Alert investigations keep failing"
+              description: "5 investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+      - eval_time: 135m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
+
+  # A restarted relay starts a new series whose first sample already holds
+  # failures, which increase() alone would not count.
+  - name: failures counted before a new pod's first scrape are included
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
+        values: '0x200 stale'
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-b"}'
+        values: '_x200 3x100'
+    alert_rule_test:
+      - eval_time: 232m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
+
+  - name: a restart during a failing spell still pages
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
+        values: '0x189 2x10 stale'
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-b"}'
+        values: '_x200 1x19 2x19 3x60'
+    alert_rule_test:
+      - eval_time: 265m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+            exp_annotations:
+              summary: "Alert investigations keep failing"
+              description: "5 investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - name: an old failure count that has stopped moving stays quiet
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
+        values: '9x400'
+    alert_rule_test:
+      - eval_time: 300m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
+
+  - name: no relay series at all stays quiet
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: AiSreHolmesInvestigationsFailing
+        exp_alerts: []
