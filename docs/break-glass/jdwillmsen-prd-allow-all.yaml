@@ -1,0 +1,19 @@
+# Applied by hand, with the owner's OK, to lift enforcement faster than a revert
+# can merge and sync. Delete it once the revert is live.
+#
+# The name differs from the envelope's own allow-all pair and nothing here ties
+# it to an Argo CD application, so no sync adopts, reverts or prunes it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: break-glass-allow-all
+  namespace: jdwillmsen-prd
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - {}
+  egress:
+    - {}
