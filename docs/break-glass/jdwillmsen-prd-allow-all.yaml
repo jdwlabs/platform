@@ -1,5 +1,6 @@
 # Applied by hand, with the owner's OK, to lift enforcement faster than a revert
 # can merge and sync. Delete it once the revert is live.
+# Delete test-deny-player-egress first if it is still there: a deny wins over this.
 #
 # The name differs from the envelope's own allow-all pair and nothing here ties
 # it to an Argo CD application, so no sync adopts, reverts or prunes it.
