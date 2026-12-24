@@ -1,0 +1,56 @@
+rule_files:
+  - rules/ai-sre-relay-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The 4h gap is Alertmanager re-notifying one alert under a lasting fault.
+  - name: two failed writes four hours apart alert, then clear
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_jira_upsert_failures_total{pod="relay-a"}'
+        values: '0x59 1x239 2x800'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: AiSreRelayJiraWritesFailing
+        exp_alerts: []
+      - eval_time: 312m
+        alertname: AiSreRelayJiraWritesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "AI-SRE relay cannot write Jira tickets"
+              description: "2 alerts could not be filed or updated in Jira in the last 12h. They have no ticket. Check the relay log for \"jira upsert failed\", then the Jira token and project."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+      - eval_time: 620m
+        alertname: AiSreRelayJiraWritesFailing
+        exp_alerts: []
+
+  - name: a single failed write stays quiet
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_jira_upsert_failures_total{pod="relay-a"}'
+        values: '0x59 1x600'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: AiSreRelayJiraWritesFailing
+        exp_alerts: []
+
+  - name: failures already counted at a new pod's first scrape are included
+    interval: 1m
+    input_series:
+      - series: 'ai_sre_relay_jira_upsert_failures_total{pod="relay-a"}'
+        values: '0x800 stale'
+      - series: 'ai_sre_relay_jira_upsert_failures_total{pod="relay-b"}'
+        values: '_x800 2x60'
+    alert_rule_test:
+      - eval_time: 815m
+        alertname: AiSreRelayJiraWritesFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "AI-SRE relay cannot write Jira tickets"
+              description: "2 alerts could not be filed or updated in Jira in the last 12h. They have no ticket. Check the relay log for \"jira upsert failed\", then the Jira token and project."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

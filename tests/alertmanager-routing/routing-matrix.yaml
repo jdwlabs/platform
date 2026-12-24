@@ -223,6 +223,12 @@ cases:
       severity: warning
     receivers: ['ai-sre']
 
+  - name: relay Jira write warning reaches the agent only
+    labels:
+      alertname: AiSreRelayJiraWritesFailing
+      severity: warning
+    receivers: ['ai-sre']
+
   # Early warning, about a day ahead of the slot being invalidated; a replica
   # that is actually gone already pages through CNPGInstanceMetricsAbsent.
   - name: inactive prd replication slot reaches the agent only

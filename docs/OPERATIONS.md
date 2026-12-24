@@ -860,12 +860,15 @@ Every `Handle()` increments exactly one of two counters, so their sum is
 |---|---|
 | `ai_sre_relay_investigations_run_total` | Alerts investigated |
 | `ai_sre_relay_repeats_skipped_total` | Refires deduplicated against an open ticket |
+| `ai_sre_relay_investigations_total{result}` | Finished investigations, `ok` or `failed` |
+| `ai_sre_relay_jira_upsert_failures_total` | Alerts whose ticket could not be filed or updated |
 | `ai_sre_relay_repo_rejections_total` | Remediations discarded at the repository allowlist |
 | `ai_sre_relay_path_rejections_total` | Remediations aimed at a file nothing reconciles: outside the path globs, on the denylist, a release not listed in its `tenant.yaml`, or a file not on `main` |
 | `ai_sre_relay_content_rejections_total` | Remediations whose body was a `kind: Secret` manifest or a placeholder credential |
 | `ai_sre_relay_unverified_rejections_total` | Remediations that could not quote a live read from the investigation showing the defect |
 
-The last three are refusals the relay makes in code before it writes anything.
+The `path`, `content` and `unverified` counters are refusals the relay makes
+in code before it writes anything.
 Treat any remediation PR as a claim to check, never as a fix to trust:
 
 - It edits exactly one existing file under
@@ -909,8 +912,16 @@ recipient of every warning a tenant route does not also claim, which is every
 platform warning. That is why the two dead-man's
 switches, `AiSreRelayProcessingNothing` and `AiSreRelayMetricsTargetDown`, are
 `critical`: at `warning` the alert reporting the relay dark would be delivered
-only to the dark relay. The other two stay `warning` because the relay is
-still handling traffic in those states and fans the alert out itself. While a
+only to the dark relay. The others stay `warning` because the relay is
+still handling traffic in those states and fans the alert out itself.
+
+`AiSreRelayJiraWritesFailing`: two or more ticket writes failed in 12h, the
+latest within 5h. A single failure does not alert. The relay log has the Jira
+error:
+
+```
+{namespace="ai-sre", container="relay"} |= "jira upsert failed"
+``` While a
 dead-man's switch is firing, treat the Alertmanager UI as the warning feed.
 
 Being `critical` also makes those two inhibit sources (see "Who gets what"
@@ -937,8 +948,7 @@ posts its own failure notice.
 - `AiSreHolmesInvestigationsFailing`: three or more investigations failed in
   2h, with failures still arriving for 50m, while Holmes looks up. It clears
   40m after the last failure. It does not check whether others succeeded. It
-  is a Loki rule, so it is absent from Prometheus.
-  The error on each line says where to look:
+  reads `ai_sre_relay_investigations_total{result="failed"}`. The error on each line says where to look:
 
   ```
   {namespace="ai-sre", container="relay"} |= "holmes investigation failed"
@@ -950,13 +960,13 @@ posts its own failure notice.
   the Holmes and LiteLLM logs.
 
 **What these cannot report.** Prometheus, Alertmanager and Loki each run one
-replica. Without Prometheus, `AiSreHolmesDown` is not evaluated; without Loki,
-`AiSreHolmesInvestigationsFailing` is not; without Alertmanager, neither is
-delivered. Nothing inside the cluster reports that. All three can sit on the
+replica. Without Prometheus, neither alert is evaluated; without Alertmanager,
+neither is delivered. Nothing inside the cluster reports that. All three can sit on the
 same node, and losing it then silences everything at once, including any alert
 about Holmes. The failure alert needs three failures in 2h, so a broken Holmes
-that is still running goes unreported while few alerts arrive. It also reads a
-log message of the relay's, so rewording it silences the rule.
+that is still running goes unreported while few alerts arrive. It needs the
+relay to be scraped (`AiSreRelayMetricsTargetDown` reports that), and failures
+counted by a relay pod that dies before its next scrape are lost.
 
 **Volumes that latch read-only — `FilesystemReadOnly`, `CSIVolumeStagingFailing`:**
 

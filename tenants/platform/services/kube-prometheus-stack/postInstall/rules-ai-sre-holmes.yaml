@@ -30,3 +30,44 @@ spec:
             summary: "Holmes, the alert investigator, is down"
             description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+        # Single failures are ordinary (a model timeout or a 500) and have
+        # come no closer than two in two hours. Failed alerts are not
+        # deduplicated, so a lasting fault produces several in that window.
+        #
+        # increase() sees only the change between samples, so what a new
+        # relay pod counted before its first scrape would be lost. The second
+        # term adds that first value for a series with no earlier samples. It
+        # looks back over an hour, not one instant, so a short scrape gap does
+        # not make an old counter look new.
+        #
+        # The 2h count stays high long after a recovery, so a failure in the
+        # last 40m is required too. `for` is longer than that window: a short
+        # outage that has ended drops out before it can notify. It is also
+        # longer than the down alert's, so that one is already firing, and
+        # inhibiting this, in a full outage.
+        - alert: AiSreHolmesInvestigationsFailing
+          expr: |
+            (
+              (sum(increase(ai_sre_relay_investigations_total{result="failed"}[2h])) or vector(0))
+              + (sum(
+                  min_over_time(ai_sre_relay_investigations_total{result="failed"}[2h])
+                  unless present_over_time(ai_sre_relay_investigations_total{result="failed"}[1h] offset 2h)
+                ) or vector(0))
+            ) >= 3
+            and
+            (
+              (sum(increase(ai_sre_relay_investigations_total{result="failed"}[40m])) or vector(0))
+              + (sum(
+                  min_over_time(ai_sre_relay_investigations_total{result="failed"}[40m])
+                  unless present_over_time(ai_sre_relay_investigations_total{result="failed"}[1h] offset 40m)
+                ) or vector(0))
+            ) > 0
+          for: 50m
+          labels:
+            severity: critical
+            namespace: ai-sre
+          annotations:
+            summary: "Alert investigations keep failing"
+            description: "{{ $value | printf \"%.0f\" }} investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
