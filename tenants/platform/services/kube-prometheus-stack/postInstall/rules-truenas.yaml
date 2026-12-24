@@ -250,6 +250,39 @@ spec:
               at all.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
+        # The NAS can stop sending some charts while the rest keep flowing.
+        # TrueNASMetricsStale stays quiet then, because any accepted sample
+        # advances its timestamp, and the CPU temperature rules see no series
+        # at all, so thermal protection is gone without a sign. Gated on the
+        # exporter being up so a down exporter pages only through
+        # TrueNASGraphiteExporterDown.
+        - alert: TrueNASCPUMetricsMissing
+          expr: |
+            (
+              label_replace(
+                absent(truenas_cpu_temperature_celsius{sensor="package"}),
+                "metric", "truenas_cpu_temperature_celsius", "", ""
+              )
+              or label_replace(
+                absent(truenas_cpu_usage_percent),
+                "metric", "truenas_cpu_usage_percent", "", ""
+              )
+            )
+            and on () (up{job="truenas-graphite-exporter"} == 1)
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "TrueNAS {{ $labels.metric }} is missing"
+            description: >-
+              {{ $labels.metric }} has had no series for 15m while the graphite
+              exporter is up, so anything built on it has no data. If other
+              truenas_* series are current, the NAS has stopped sending or has
+              renamed this chart: check the CPU graphs under Reporting in the
+              TrueNAS UI, and compare the pushed Graphite paths with
+              truenas-graphite-exporter-mapping.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
         # The receiving half of the pipeline, as opposed to the sending half.
         # Distinguishes "the NAS stopped pushing" from "we stopped listening",
         # which are different fixes. Kept unchanged — it was one of only two
