@@ -1,0 +1,20 @@
+# With kubernetes IPAM the agent takes its own cilium_host address from the
+# node's pod range, but Flannel hands out pod addresses here and does not know
+# it is in use. A pod given the same address has no working network. A
+# link-local address cannot be handed to a pod.
+#
+# Cilium documents this setting for delegated IPAM only, so it is limited to
+# one node until it has proved itself under generic-veth chaining. It is read
+# when an agent starts: adding or removing this changes nothing until the
+# node's cilium pod is recreated.
+apiVersion: cilium.io/v2
+kind: CiliumNodeConfig
+metadata:
+  name: link-local-router-ip
+  namespace: kube-system
+spec:
+  nodeSelector:
+    matchLabels:
+      kubernetes.io/hostname: talos-fow-vbk
+  defaults:
+    local-router-ipv4: "169.254.23.0"
