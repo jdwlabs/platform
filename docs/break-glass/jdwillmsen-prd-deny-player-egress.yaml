@@ -1,0 +1,22 @@
+# A test, applied by hand with the owner's OK and deleted straight after. It
+# stops the proving grounds server sending first to anything outside the
+# cluster, which is what enforcement would do; a deny holds even while the
+# namespace still admits everything. Replies to packets a player sent are
+# unaffected.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: test-deny-player-egress
+  namespace: jdwillmsen-prd
+spec:
+  endpointSelector:
+    matchLabels:
+      app: jdwillmsen-proving-grounds-prd-minecraft-bedrock
+  egressDeny:
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "1"
+              endPort: 65535
+              protocol: UDP

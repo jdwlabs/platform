@@ -55,6 +55,13 @@ was meant to span the restart and was cut short an hour before it. Those rows
 are marked *chart* below: they are what the chart says happens, not what was
 seen.
 
+A third capture, on 2026-12-24 16:38–17:05 on both nodes, spanned the 16:40
+restart: the server came back after two container restarts, and both bots, the
+agent and the join probe signalled it again and held sessions to the end of the
+window. It was the first capture with the server on NetherNet, and it found two
+flows the first two could not have: the signaling dial through a node port, and
+the clients' attempt on the public address. No person joined during it.
+
 ## How the engine classifies what arrives
 
 Four facts decide which rules can work at all. Each was read off live flows.
@@ -91,7 +98,10 @@ the tiers as they are. *Step 1* is the rule this change adds.
 |---|---|---|---|---|---|
 | Players, through a NodePort on another node | game server | UDP 31132 | hubble | **denied** | `allow-game-ingress` |
 | Players, through the server's own node | game server | UDP 31132 | chart | `allow-kubelet-probes`, by accident | `allow-game-ingress` |
-| Players, second transport | game server | TCP 31132, UDP 31160–31179 | chart — the server does not speak it today | **denied** | `allow-game-nethernet-ingress` |
+| Players and in-cluster clients, NetherNet | game server | TCP 31132, UDP 31160–31179 | hubble | **denied** | `allow-game-nethernet-ingress` |
+| Players | crew-lab server | UDP 31136 (RakNet for now); TCP 31136 and UDP 31140–31159 (NetherNet) | chart | **denied** | `allow-lab-game-ingress` |
+| Players | proving grounds server | TCP 31200, UDP 31210–31229 | chart | **denied** | `allow-proving-grounds-game-ingress` |
+| Players | seed server (scaled to zero) | TCP 31300, UDP 31310–31329 | chart | **denied** | `allow-seed-game-ingress` |
 | Prometheus | all seven scrape targets: 8080, 8766, 9090, 9101, 9102, 9103 | TCP | hubble | `allow-monitoring-ingress` | — |
 | Gateway | map | TCP 8080 | hubble | `allow-ingress-controller` | — |
 | Kubelet | every probed container | TCP | hubble | `allow-kubelet-probes` | — |
@@ -103,13 +113,14 @@ for a namespace's own pods. All are admitted by `allow-same-namespace`.
 
 | From | To | Port | Seen |
 |---|---|---|---|
-| agent, both bots, join probe | game server | UDP 31132 | hubble |
+| agent, both bots, join probe | game server | UDP 31132 | hubble, before NetherNet |
+| game server, from UDP 31160–31179 | agent, both bots | UDP, any port | hubble |
 | agent, map | console bridge (in the server pod) | TCP 8766 | hubble |
 | agent | server monitor (in the server pod) | TCP 8080 | hubble |
 | agent | map internal | TCP 9090 | hubble |
 | agent | backup exporter | TCP 9101 | hubble |
 | both bots, map | agent | TCP 9090 | hubble |
-| crew-1 | crew-lab game server | UDP 19132 | chart — the crew-lab server has no NodePort, so this is its only inbound flow |
+| crew units | crew-lab game server | UDP 31136 | hubble |
 
 The join probe's handshake is larger than the pod network's MTU and arrives
 as two fragments. The second carries no port. An all-ports rule between the
@@ -120,6 +131,9 @@ of the reasons the rule is not written port by port.
 
 | From | To | Port | Seen | Today | Step 1 |
 |---|---|---|---|---|---|
+| agent, both bots, join probe | the server's node port, at a node address | TCP 31134 | hubble | **denied** — a node is not matched by an `ipBlock` | `allow-nethernet-signaling-egress` |
+| agent, both bots | the public address the server advertises | UDP 19160–19179 | hubble | **denied** | none, on purpose |
+| crew-control | Prometheus, `monitoring` | TCP 9090 | chart — metric history, not seen | **denied** — the tier opens only 4317 there | `allow-crew-control-metrics-egress` |
 | every pod | CoreDNS | UDP 53 | hubble | `allow-dns-egress` | — |
 | agent | Postgres, `database` | TCP 5432 | hubble | `allow-database-monitoring-egress` | — |
 | backup, census, restore, scheduled restart, version check, volume recovery, sync hook | API server | TCP 6443 | hubble for volume recovery, version check, backup and the sync hook; chart for census, restore and the scheduled restart | **denied** | `allow-job-kube-apiserver-egress` |
@@ -131,11 +145,37 @@ of the reasons the rule is not written port by port.
 | map | `api.github.com`, `raw.githubusercontent.com` for icons | TCP 443 | chart — a fresh map pod made no such call while watched | `allow-external-egress` | — |
 | agent | inference host, `192.168.1.50` | TCP 8000 | chart | **denied** — the external allow excludes the LAN | `allow-agent-inference-egress` |
 
-Nothing left the cluster on any port but 443, and nothing left it over UDP,
-in either window. No NTP, no STUN, no plain HTTP. That answers the question
-the tenant file left open for the steady state, for the candidate server's
-download and for the agent's sign-in. It does not answer it for the bots'
-sign-in or for the server's own start, neither of which was seen.
+In the first two windows nothing left the cluster on any port but 443, and
+nothing left it over UDP. The third, across a restart, added only the two rows
+above: the server's start used nothing but DNS and TCP 443.
+
+**The public address attempt is left refused.** The server sends first to each
+client's pod address, and the session stays there for as long as it was
+watched. The client's own attempt on the advertised public address went out
+once, was answered, and carried nothing afterwards. Losing the attempt costs
+the bots nothing.
+
+**Whether the gateway loops that traffic back is unresolved.** The deployment
+repo's `docs/minecraft-nethernet-public-route.md` says it does not. The third
+capture shows the attempt answered within about a millisecond, and packets
+arriving on the server's gameplay port through its node at the same moment,
+which looks like loopback. That is inferred from timing; nothing was captured
+at the gateway. No rule here rests on either answer, but whether a LAN player
+needs one may.
+
+**The crew lab on NetherNet is not covered.** The lab runs RakNet today. Its
+six signed-in units would, on NetherNet, signal at a node's address on TCP
+31137, which needs the same kind of rule as the bots' 31134. Add it in the
+change that moves the lab back, before that merges.
+
+**A player the server has to reach first has no rule.** Over NetherNet the
+server also sends to the addresses a client offers. A player outside the
+cluster whose own packets reach the server is answered as a reply and needs
+nothing. One who only works because the server sent first, which would be a
+player on the LAN if the gateway stopped looping traffic back, would be
+refused. A rule for that is UDP from the server to any address and any port.
+It is not added without a capture of a person joining from the LAN that shows
+it is needed.
 
 What goes to storage does not appear: the volumes are mounted by the kubelet,
 on the node, and no pod opens a connection to TrueNAS. ExternalSecrets are
@@ -212,7 +252,8 @@ server runs on; repeat on the node running the rest of the namespace.
 
 Changes no verdict. After `governance-jdwillmsen` syncs:
 
-1. Five new policies exist beside the old nine, and the Cilium one is valid:
+1. This record's ten policies exist beside the envelope's own, and the Cilium
+   ones are valid:
    `kubectl -n jdwillmsen-prd get networkpolicy,ciliumnetworkpolicy`
 2. The engine took the port rules, the range included. On the server's
    endpoint, ingress entries for `31132/UDP`, `31132/TCP` and
@@ -241,13 +282,37 @@ Changes no verdict. After `governance-jdwillmsen` syncs:
    ```
 
    Any line is a flow step 2 would drop. It prints no address.
-4. **Hold step 2 until this has run across a 16:40 restart** and stayed empty,
-   and until `hubble observe --namespace jdwillmsen-prd --type trace` across
-   the same restart has shown nothing leaving the cluster but TCP 443. The
-   filter cannot see that second part: an external flow on another port is
-   admitted by the pair like everything else and has no rule to be missing.
-   The restart is the server's start and the bots' sign-in, which no window
-   caught.
+4. **Step 2 waits for all of the following**, with this command running:
+   - a 16:40 restart and the sign-ins after it;
+   - the nightly jobs, 03:50–08:30: backup, census, lab restart and field
+     rebuild;
+   - a join from the LAN and one from the internet on each running NetherNet
+     server, today the main server and proving grounds;
+   - the egress test below, passed.
+
+   The only lines the command may print are egress from the agent and the bots
+   to UDP 19160–19179, the attempt left refused above. An egress line from a
+   game server is a player it had to reach first: settle that before step 2.
+
+**The egress test** is the one that decides whether a LAN player needs a rule.
+It changes the live namespace, so it needs the owner's OK. With nobody on
+proving grounds:
+
+```
+kubectl apply -f docs/break-glass/jdwillmsen-prd-deny-player-egress.yaml
+kubectl -n jdwillmsen-prd get ciliumnetworkpolicy test-deny-player-egress
+```
+
+Once it reads `VALID True`, join proving grounds from a device on the LAN that
+was not connected, and stay a few minutes. Then remove it, pass or fail:
+
+```
+kubectl delete -f docs/break-glass/jdwillmsen-prd-deny-player-egress.yaml
+```
+
+A join that works and holds means the server need not send first. A join that
+fails, and works once the policy is gone, means step 2 would lock that player
+out: it needs an egress rule first.
 
 *Rollback:* revert the commit. Nothing depends on the policies.
 
@@ -258,8 +323,9 @@ it: the path is code-owner gated, so a revert written during an outage waits
 on a review, and the earlier attempts on other namespaces were each reverted
 inside about ninety seconds.
 
-Not during the 03:50–06:10 backup and census window, nor within the half hour
-before 16:40. With someone in the game.
+Not during the 03:50–08:30 job window, nor within the half hour before 16:40,
+and **with nobody online**. A session the server opened first would probably
+drop the moment the pair goes. Test joins afterwards.
 
 Immediately after sync:
 
@@ -286,12 +352,29 @@ that can block a sync.
 admitted on the next packet, and nothing needs restarting. Sessions that were
 dropped reconnect by themselves; the bots and the agent retry.
 
+**Break-glass.** A revert needs approval, CI and a sync, which is too slow with
+people playing. With the owner's OK, and from an up-to-date checkout:
+
+```
+kubectl apply -f docs/break-glass/jdwillmsen-prd-allow-all.yaml
+```
+
+It admits everything in the namespace at once. Argo CD neither prunes nor
+reports it: it carries no tracking mark for any application, and no AppProject
+monitors orphaned resources. Merge the revert, wait for `allow-all-ingress`
+and `allow-all-egress` to be back, then:
+
+```
+kubectl delete -f docs/break-glass/jdwillmsen-prd-allow-all.yaml
+```
+
 ### What cannot be known before step 2
 
-- **The restart.** The agent's sign-in was seen once and was HTTPS only; the
-  bots' and the server's own start were not. If a drop appears from any of
-  them to anything but TCP 443, that is the unverified path, and the revert
-  comes first.
+- **The nightly jobs.** The backup and the census were not in the restart
+  capture, and the census has never been seen.
+- **The crew controller's metric history.** Chart evidence only.
+- **The other game servers.** The lab, proving grounds and seed ingress rules
+  come from their Services; no player was seen on any of them.
 - **The inference rule.** Never seen carrying traffic.
 - **A player's first packets through a NodePort under a port-only rule.** The
   handshake probes for the path MTU with datagrams that can fragment, and the
@@ -300,9 +383,9 @@ dropped reconnect by themselves; the bots and the agent retry.
   exercised by this path while it mattered.
 - **A player from outside the LAN**, if there is such a route. None was
   identifiable: every arrival looks like a node.
-- **The second transport.** Its ports are open inwards. A server that opens
-  connections out to its players, as that transport's negotiation may, has no
-  egress rule for it. Add one before switching the transport back, not after.
+- **A player the server must reach first.** See above: there is no egress rule
+  from a game server to a player, and no person has been watched joining since
+  the server moved to NetherNet.
 
 ## Consequences
 
