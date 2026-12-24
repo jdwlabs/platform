@@ -13,10 +13,10 @@ rule_files:
   - rules/jdwillmsen-tenant-alerts.yaml
 evaluation_interval: 1m
 tests:
-  # A scheduled, unsuspended actor whose runs all complete. Neither half of
+  # A scheduled, unsuspended check whose runs all complete. Neither half of
   # the watchdog should have anything to say.
   - interval: 1m
-    name: healthy actor is silent
+    name: healthy check is silent
     input_series:
       - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="jdwillmsen-minecraft-fwb-prd-volume-recovery"}'
         values: '0+0x180'
@@ -102,7 +102,7 @@ tests:
   # rule exists. A suspended check reports no more than a deleted one, so it
   # is not a lesser state.
   - interval: 1m
-    name: suspended actor alerts as not scheduled
+    name: suspended check alerts as not scheduled
     input_series:
       - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="jdwillmsen-minecraft-fwb-prd-volume-recovery"}'
         values: '1+0x180'
@@ -137,10 +137,10 @@ tests:
 
   # Acceptance case: deleted. The only CronJob left in the namespace is the
   # backup, which is present and healthy — so this also pins that the
-  # expectation is about one named actor and is not satisfied by a sibling
+  # expectation is about one named check and is not satisfied by a sibling
   # CronJob still existing.
   - interval: 1m
-    name: deleted actor alerts while a sibling CronJob still exists
+    name: deleted check alerts while a sibling CronJob still exists
     input_series:
       - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="jdwillmsen-minecraft-fwb-prd-backup"}'
         values: '0+0x180'
@@ -225,7 +225,7 @@ tests:
 
   # The backup CronJob shares the namespace and a name prefix. Ownership is
   # read from kube_job_owner precisely so its failures are not attributed to
-  # the recovery actor.
+  # the recovery check.
   - interval: 1m
     name: failures owned by a sibling CronJob are not attributed here
     input_series:
@@ -249,7 +249,7 @@ tests:
         exp_alerts: []
 
   # The expectation must not expire, and this is the case that proves it. The
-  # actor is healthy for three hours and is then deleted, so its series stops
+  # check is healthy for three hours and is then deleted, so its series stops
   # — the same shape as a producer going dark. A lookback-based dead-man's
   # switch fires for as long as its window still holds a sample and then
   # stops, and Alertmanager sends a resolved notification: an affirmative
@@ -258,7 +258,7 @@ tests:
   # here is the one any windowed rewrite fails while still passing the first
   # two.
   - interval: 1m
-    name: the expectation still fires three days after the actor is deleted
+    name: the expectation still fires three days after the check is deleted
     input_series:
       - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="jdwillmsen-minecraft-fwb-prd-volume-recovery"}'
         values: '0+0x180'
