@@ -64,3 +64,16 @@ holds:
       lapse is the missing review click, not the change: the backups recovered
       that day and both jobs have uploaded on schedule since. Nothing further
       closes this; the entry goes inert once the audit window passes the merge.
+  - repo: platform
+    pr: 583
+    reason: >-
+      A routine image bump of the alert relay to 1.3.6, opened by an agent
+      session under the owner's account. GitHub refuses a self-approval, so
+      the owner could not clear the code-owner gate from that account and
+      chose the admin bypass, telling the agent session to merge. It was not
+      an emergency. Every check passed at the merged commit (225eb22). The
+      lapse is the authoring path, not the change: a change to a gated path
+      is meant to be opened under the agent bot so the owner can approve it.
+      The diff was re-read after the merge and changes only the image tag and
+      digest. Nothing further closes this; the entry goes inert once the
+      audit window passes the merge.
