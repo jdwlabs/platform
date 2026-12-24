@@ -221,44 +221,43 @@ spec:
               …-backup-metrics ConfigMap in jdwillmsen-prd and that its ServiceAccount can still create it.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
-        # The two rules below watch the volume-recovery actor: the CronJob in
-        # the tenant's deployment repo that deletes the Minecraft server pod
-        # when its volume latches read-only. It is the only thing in the stack
-        # that detects that fault class at all — the CSI layer reports no
-        # failing operation because nothing re-stages a latched mount, and
-        # since Linux 6.12 ext4 sets an internal emergency-read-only bit
-        # instead of the superblock flag, so /proc/mounts keeps saying `rw`
-        # and node_filesystem_readonly stays 0 throughout. So the actor is the
-        # detector of last resort, and nothing was watching it.
+        # The two rules below watch the volume-recovery check: the CronJob in
+        # the tenant's deployment repo that reports when the Minecraft server
+        # is down on a read-only volume or a superseded revision. It never
+        # deletes or restarts anything, because a remount can start a disk
+        # repair that drops files. The CSI layer reports no failing operation
+        # for a latched mount because nothing re-stages it, and since Linux
+        # 6.12 ext4 sets an internal emergency-read-only bit instead of the
+        # superblock flag, so /proc/mounts keeps saying `rw` and
+        # node_filesystem_readonly stays 0 throughout. If the check goes quiet,
+        # that fault does too.
         #
         # They live here rather than beside the CronJob for the same reason
         # the rule above does: a rule shipped by the thing it watches
-        # disappears with it, and the actor's CronJob vanishing is precisely
+        # disappears with it, and the check's CronJob vanishing is precisely
         # the case these exist for. The same tenant-namespace caveat applies —
         # deleting jdwillmsen-prd removes both of these at the moment it
-        # removes the actor. It is accepted here for the same reasons, and
+        # removes the check. It is accepted here for the same reasons, and
         # keeping the tenant's alerts in one file is worth more than diverging
         # from the convention for one rule.
         #
         # Two rules, not one, because the question splits cleanly in half and
-        # each half wants a different instrument. "Could it act?" is answered
+        # each half wants a different instrument. "Do its runs work?" is answered
         # by the Jobs the CronJob leaves behind. "Is it scheduled at all?"
         # cannot be answered from Jobs at all, because a CronJob that is
         # suspended or deleted produces neither failed Jobs nor successful
         # ones — it simply goes quiet. A single compromise rule would have to
         # pick one of those and would be blind to the other.
 
-        # Half one: could it act?
+        # Half one: do its runs work?
         #
-        # The actor runs under `set -euo pipefail` with `backoffLimit: 0` and
-        # the pod delete is its last statement, so a denied delete exits
-        # non-zero with no retry left and the Job lands Failed rather than
-        # Complete. That is what makes this rule see the case a "did it run"
-        # check cannot: an actor that is scheduled, runs on time, and cannot
-        # do the one thing it exists to do looks exactly like a healthy no-op
-        # to anything counting executions. A healthy no-op exits 0.
+        # The check runs with `backoffLimit: 0`, so a run that cannot start,
+        # errors or overruns its deadline lands Failed with no retry left. A
+        # run that finds a fault still exits 0: the finding goes to its log,
+        # which its own alerts read. A refused read also exits 0, so this rule
+        # does not see a revoked grant.
         #
-        # kube-state-metrics is the producer, not the actor, so this costs no
+        # kube-state-metrics is the producer, not the check, so this costs no
         # instrumentation in the thing being watched and does not go dark with
         # it.
         #
@@ -273,13 +272,13 @@ spec:
         # failures stop — successful runs are kept under a separate limit — so
         # "a failed Job exists" stays true indefinitely after the fault is
         # fixed, and the alert would never resolve. Bounding on when the Job
-        # started means the condition clears on its own once the actor is
-        # succeeding again. 30m is six runs at the actor's five-minute
+        # started means the condition clears on its own once the check is
+        # succeeding again. 30m is six runs at the check's five-minute
         # schedule.
         #
         # Two failures rather than one, inside that window, because a single
-        # denied or evicted run is covered by the next run five minutes later,
-        # while two inside half an hour is an actor that is not recovering by
+        # evicted or timed-out run is covered by the next run five minutes later,
+        # while two inside half an hour is a check that is not recovering by
         # itself. Critical because the failure it describes is silent
         # everywhere else.
         - alert: JdwillmsenMinecraftVolumeRecoveryFailing
@@ -299,13 +298,13 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "The Minecraft volume-recovery actor is running but failing"
+            summary: "The Minecraft volume check is running but failing"
             description: >-
-              {{ $value }} runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in the last 30 minutes. The actor
-              is scheduled and executing, so every check that only asks whether it ran reports it healthy — but its pod
-              delete is the last thing it does, so a failed run means it could not act. Usually a revoked or narrowed
-              RBAC grant on the delete. Read the last failed Job's pod log in jdwillmsen-prd. Until it is fixed, a
-              read-only latch will not be recovered by anything.
+              {{ $value }} runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in the last 30 minutes. The check
+              only reports: nothing deletes or restarts the server automatically. While its runs fail, a read-only world
+              volume or a server stuck on an old revision may go unreported. Read the last failed Job's pod log in
+              jdwillmsen-prd, and check the server's own log for "Read-only file system". If the volume is read-only,
+              copy the world off it before anything restarts it: do not send stop, delete the pod or restart anything.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
         # Half two: is it scheduled at all?
@@ -313,7 +312,7 @@ spec:
         # The rule above reads Jobs, and a CronJob that is suspended, deleted,
         # or never created produces none — no failed ones and no successful
         # ones. Nothing derived from its output can distinguish that from an
-        # actor with nothing to do, which is why this half has to be a static
+        # check with nothing to report, which is why this half has to be a static
         # expectation this repository holds rather than a measurement.
         #
         # It must not be windowed, and that is the whole point of the shape.
@@ -323,14 +322,13 @@ spec:
         # permanent. absent() over a literal series has no lookback and
         # structurally cannot expire; it fires from the moment the expectation
         # is unmet and keeps firing, including on a cluster rebuilt from
-        # scratch where the actor was never deployed at all.
+        # scratch where the check was never deployed at all.
         #
         # `== 0` inside absent() is what makes one rule cover both halves of
         # "not scheduled". A deleted CronJob has no series; a suspended one
         # has a series valued 1, which the comparison filters away, leaving
         # absent() with nothing either way. Suspension is not a lesser state
-        # here: a suspended recovery actor recovers exactly as much as a
-        # deleted one.
+        # here: a suspended check reports exactly as much as a deleted one.
         #
         # absent() derives its output labels from a plain selector only, so a
         # comparison inside it yields none. The identifying labels are stated
@@ -340,7 +338,7 @@ spec:
         #
         # 30m, well past any kube-state-metrics restart or scrape gap, which
         # would otherwise read as a missing series. Shorter than the backup
-        # producer's hour above because this actor's whole job is to act
+        # producer's hour above because this check's whole job is to report
         # within minutes.
         - alert: JdwillmsenMinecraftVolumeRecoveryAbsent
           expr: absent(kube_cronjob_spec_suspend{namespace="jdwillmsen-prd", cronjob="jdwillmsen-minecraft-fwb-prd-volume-recovery"} == 0)
@@ -351,17 +349,19 @@ spec:
             namespace: jdwillmsen-prd
             cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
           annotations:
-            summary: "No scheduled volume-recovery actor exists for the Minecraft server"
+            summary: "No scheduled volume check exists for the Minecraft server"
             description: >-
               The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never
-              created in jdwillmsen-prd. It is the only thing in the cluster that detects an ext4 emergency-read-only
-              latch on the world volume, so while this fires that fault recovers only when a human notices it. Check the
-              CronJob and that ArgoCD has the tenant's deployment repo synced. If the actor is being retired
-              deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced.
+              created in jdwillmsen-prd. It is what reports a read-only world volume or a server stuck on an old
+              revision; it only reports, and nothing deletes or restarts the server automatically. Check the CronJob and
+              that ArgoCD has the tenant's deployment repo synced. Until it is back, check the server's own log for
+              "Read-only file system". If the volume is read-only, copy the world off it before anything restarts it: do
+              not send stop, delete the pod or restart anything. If the check is being retired deliberately, delete this
+              rule in the same change — it exists to force that decision, not to be silenced.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
         # Everything above watches the machinery around the world -- the
-        # backup producer, the recovery actor. Nothing watched the server
+        # backup producer, the recovery check. Nothing watched the server
         # itself or the world's contents, which is why a two-week corruption
         # and four server crashes were all found by a human reading logs
         # rather than by anything here. The four rules below close that.
@@ -461,7 +461,8 @@ spec:
         # That makes a bad revision self-sustaining: the pod cannot start, so
         # the controller will not roll it, so the fix -- including a revert
         # that has already merged and already synced -- never reaches it. No
-        # controller resolves this. Someone has to delete the pod.
+        # controller resolves this, and deleting the pod is not the way out: it
+        # moves the world volume, and the disk repair that can follow drops files.
         #
         # Every other rule here was blind to it on 2026-09-06. Unreachable
         # fired, correctly, for 42 hours; it says the server is down, not that
@@ -494,10 +495,12 @@ spec:
             description: >-
               The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
               minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the
-              running spec stays stuck even after a fix has merged and synced. Check why the current pod will not
-              start (kubectl describe pod -- a config error naming a missing Secret or ConfigMap will not show as a
-              restart), confirm the StatefulSet's spec is the one you want, then delete the pod so the controller can
-              recreate it on that spec. Expect the ArgoCD Application to be stuck in a Running sync until it is.
+              running spec stays stuck even after a fix has merged and synced. Do not delete the pod or run a rollout
+              restart. Read the server log first: if the volume is read-only, copy the world off it before anything
+              restarts it. Otherwise check why the pod will not start (kubectl describe pod -- a config error naming a
+              missing Secret or ConfigMap will not show as a restart) and follow "Superseded revision" in
+              docs/minecraft-fwb-joinability-runbook.md in the tenant's deployment repo. Expect the ArgoCD Application
+              to be stuck in a Running sync until it is.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
         # The only rule here that watches the world rather than the server.
@@ -992,13 +995,12 @@ spec:
               Postgres is back. presence_store_unready means its presence tables are not migrated.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
-        # The world only grows, and a full datadir kills the server harder
-        # than any crash — writes fail, the ext4 read-only latch follows, and
-        # recovery needs human volume surgery rather than the volume-recovery
-        # actor's pod delete. 80% on a 15m hold is early enough to grow the
-        # PVC calmly. Covers every PVC in the namespace deliberately: the two
-        # bot token caches are tiny but a full one bricks that bot's auth just
-        # the same.
+        # The world only grows, and a full datadir kills the server harder than
+        # any crash — writes fail, the ext4 read-only latch follows, and
+        # recovery needs human volume surgery. 80% on a 15m hold is early
+        # enough to grow the PVC calmly. Covers every PVC in the namespace
+        # deliberately: the two bot token caches are tiny but a full one bricks
+        # that bot's auth just the same.
         - alert: JdwillmsenMinecraftVolumeNearFull
           expr: max by (persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace="jdwillmsen-prd"} / kubelet_volume_stats_capacity_bytes{namespace="jdwillmsen-prd"}) > 0.8
           for: 15m
@@ -1010,9 +1012,8 @@ spec:
             summary: "A jdwillmsen-prd volume is over 80% full"
             description: >-
               PVC {{ $labels.persistentvolumeclaim }} is at {{ $value | humanizePercentage }} of capacity. The world
-              datadir only grows, and filling it ends in failed writes and an ext4 read-only latch that the
-              volume-recovery actor cannot fix. Expand the PVC (TrueNAS iSCSI/NFS both support online expansion)
-              before it crosses 90%.
+              datadir only grows, and filling it ends in failed writes and an ext4 read-only latch that nothing recovers
+              automatically. Expand the PVC (TrueNAS iSCSI/NFS both support online expansion) before it crosses 90%.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
         # The version-check CronJob is what bounds how stale the LATEST-
