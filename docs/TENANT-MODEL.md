@@ -18,6 +18,30 @@ A tenant is a GitHub organization (or individual developer account) that:
 | dotablaze-tech | dotablaze-tech | `dotablaze-tech-non`, `dotablaze-tech-prd`, `dotablaze-tech-runners` | `kv/dotablaze-tech` | `dotablaze-tech/deployments` |
 | jdwillmsen     | jdwillmsen     | `jdwillmsen-prd`                                                     | per app, e.g. `kv/minecraft-fwb` | `jdwillmsen/jdw-deployments` |
 
+## Brand color
+
+Every tenant declares one `brandColor` in its `tenant.yaml`, as a quoted
+`#rrggbb` hex value. Quote it: an unquoted `#` starts a YAML comment and leaves
+the field empty. `platformctl tenants validate` rejects a missing or malformed
+value.
+
+| Tenant         | `brandColor` |
+|----------------|--------------|
+| platform       | `#06b6d4`    |
+| jdwlabs        | `#06b6d4`    |
+| jdwillmsen     | `#dc2626`    |
+| dotablaze-tech | `#f97316`    |
+
+`tenant.yaml` is the source: anything that colors a tenant reads it from there
+rather than keeping its own copy. Nothing renders it yet:
+
+- **Grafana 13.2:** folders have no color attribute. A dashboard can only color
+  individual panels, which would override colors that carry meaning.
+- **Alertmanager 0.34:** `discord_configs` has no color setting. The embed color
+  is fixed by alert status (red firing, green resolved).
+- **Headlamp 0.46:** the accent color is per cluster and stored in each
+  browser, not per tenant.
+
 ## Tenant Resources
 
 Each tenant receives:

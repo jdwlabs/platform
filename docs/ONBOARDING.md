@@ -22,6 +22,8 @@ Create `tenants/<tenant>/tenant.yaml` using an existing tenant as a
 reference (e.g. `tenants/jdwlabs/tenant.yaml`). Update:
 
 - [ ] `name`, `displayName`, `githubOrg`, `contacts`
+- [ ] `brandColor`, a quoted `#rrggbb` hex value (see
+      [TENANT-MODEL.md](TENANT-MODEL.md#brand-color))
 - [ ] `deploymentRepo` (if the tenant has a deployment repo — see
       [TENANT-MODEL.md](TENANT-MODEL.md#deploymentrepourl))
 - [ ] `namespaces` list with appropriate `quotaTier` and `networkPolicy`
