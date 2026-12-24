@@ -76,6 +76,12 @@ class DriftScanExitCode(unittest.TestCase):
         result = run_scan("000", "", curl_exit=7)
         self.assertNotEqual(result.returncode, 0, result.stdout)
 
+    def test_answer_without_a_verdict_fails_the_job(self):
+        for body in ('{"analysis":""}', "{}", '{"analysis":"I could not run the checks."}'):
+            with self.subTest(body=body):
+                result = run_scan("200", body)
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+
     def test_clean_verdict_succeeds(self):
         result = run_scan("200", json.dumps({"analysis": "VERDICT: CLEAN"}))
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

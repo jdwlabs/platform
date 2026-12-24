@@ -17,7 +17,7 @@
 # way it listed objects and ran range queries until the local model's 32k
 # window overflowed, and Holmes returned 500.
 #
-# Any non-200 from Holmes fails the Job: a status code cannot tell a model
+# Any non-200 or verdict-less answer from Holmes fails the Job: a status code cannot tell a model
 # limit from a broken caller, and a scan that did not run must not read as a
 # clean one. gpt-oss-20b under vLLM can still occasionally return an empty
 # response (Holmes then 500s with "analysis: Input should be a valid string").
@@ -136,6 +136,12 @@ spec:
 
                   analysis=$(jq -r '.analysis // empty' /tmp/resp.json)
                   echo "$analysis"
+
+                  # An answer with no verdict line reports on nothing.
+                  if ! printf '%s\n' "$analysis" | grep -q '^VERDICT: '; then
+                    echo "drift-scan: inconclusive (holmes gave no verdict), retrying next hour"
+                    exit 1
+                  fi
 
                   claims=$(printf '%s\n' "$analysis" | sed -n 's/^VERDICT: ISSUE: *//p')
                   if [ -z "$claims" ]; then
