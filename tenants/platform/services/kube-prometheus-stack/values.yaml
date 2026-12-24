@@ -241,6 +241,8 @@ prometheus-node-exporter:
   # ArgoCD holds prior manifests in git history; no need for k8s to keep old
   # controller revisions around either.
   revisionHistoryLimit: 0
+  # Set through defaultArgs, not extraArgs: the chart passes defaultArgs first,
+  # and node-exporter refuses to start when either flag is given twice.
   # Helm replaces lists rather than merging them, so the chart's fs-types line
   # is restated verbatim and must be re-checked whenever the pinned chart
   # revision moves. Only the mount-points regex differs: upstream excludes the
@@ -262,7 +264,7 @@ prometheus-node-exporter:
   # Cosmetic divergence to expect: the chart's bundled node dashboards query
   # node_filesystem_* with hardcoded selectors and no fsSelector, so their
   # panels list the globalmount rows that the alerts below deliberately skip.
-  extraArgs:
+  defaultArgs:
     - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run/containerd/.+|var/lib/docker/.+|var/lib/kubelet/pods/.+)($|/)
     - --collector.filesystem.fs-types-exclude=^(autofs|binfmt_misc|bpf|cgroup2?|configfs|debugfs|devpts|devtmpfs|fusectl|hugetlbfs|iso9660|mqueue|nsfs|overlay|proc|procfs|pstore|rpc_pipefs|securityfs|selinuxfs|squashfs|sysfs|tracefs|erofs)$
   resources:
