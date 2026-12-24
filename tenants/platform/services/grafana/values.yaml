@@ -22,19 +22,17 @@ deploymentStrategy:
 # pressure alongside Prometheus. Footprint is bounded, so a limit is safe here
 # (unlike Prometheus).
 #
-# limit bumped 512Mi -> 768Mi 2026-08-25: OOMKilled (exit 137) minutes after
-# adding a third tenant's Git Sync repository (jdwillmsen-dashboards),
-# alongside its own new dashboard/folder/RBAC sync. Post-restart steady-state
-# usage was 243Mi, well under even the old limit, so this reads as a one-time
-# sync-burst spike rather than chronic under-sizing -- the bump is a margin
-# against the next tenant onboarding or dashboard-heavy sync doing the same,
-# not a response to sustained pressure.
+# At 768Mi Grafana was killed 14 times in 13 days. Usage jumped to the limit,
+# often within a minute, and the container then spent its time rereading files
+# from disk until the liveness probe failed. Scanners sweeping the public
+# hostname came before several of the kills. The size of such a burst without a
+# limit is unknown, so this is headroom, not a cure.
 resources:
   requests:
     cpu: 100m
-    memory: 256Mi
+    memory: 512Mi
   limits:
-    memory: 768Mi
+    memory: 1536Mi
 
 # Runs `chown -R` over the data volume before grafana starts. Trivial and
 # short-lived, but an unbounded init container drags the whole pod's QoS class
