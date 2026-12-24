@@ -1,4 +1,5 @@
 name: jdwlabs
+brandColor: "#06b6d4"
 namespaces:
   - name: jdwlabs-prd
 observability:

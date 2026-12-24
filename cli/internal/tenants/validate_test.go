@@ -38,6 +38,41 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestValidate_BrandColor(t *testing.T) {
+	const want = "brandColor must be a quoted #rrggbb hex color"
+	tests := []struct {
+		name    string
+		line    string
+		wantErr bool
+	}{
+		{"lower case", `brandColor: "#06b6d4"`, false},
+		{"upper case", `brandColor: "#06B6D4"`, false},
+		{"missing", "", true},
+		{"unquoted is a YAML comment", "brandColor: #06b6d4", true},
+		{"no hash", `brandColor: "06b6d4"`, true},
+		{"shorthand", `brandColor: "#0bd"`, true},
+		{"with alpha", `brandColor: "#06b6d4ff"`, true},
+		{"not hex", `brandColor: "#06b6dg"`, true},
+		{"named color", `brandColor: cyan`, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "tenant.yaml")
+			doc := "name: demo\n" + tc.line + "\nnamespaces:\n  - name: demo\nservices: []\n"
+			if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := ValidateFile(path)
+			if !tc.wantErr && err != nil {
+				t.Fatalf("unexpected: %v", err)
+			}
+			if tc.wantErr && (err == nil || !contains(err.Error(), want)) {
+				t.Fatalf("want error containing %q, got %v", want, err)
+			}
+		})
+	}
+}
+
 // Two misspellings of gitSyncFolder in one block. Each one silently drops the
 // key and leaves that tenant's synced folder readable by every Grafana user,
 // and reporting only the first costs an edit-and-rerun cycle to find the other.
