@@ -31,12 +31,15 @@ namespaces:
     # together, on top of whatever runs steady.
     quotaTier: large
     networkPolicy: default
-    # Every destination seen leaving the cluster from here is TCP 443: the
+    # What leaves the cluster from here for a service is TCP 443: the
     # server's own calls to Microsoft, the hourly version check's dispatch to
     # GitHub, the candidate server it boots to learn the current release, and
-    # the agent signing in to Xbox Live. The bots' sign-in and the server's
-    # own start after a restart were not seen, so they are the first thing to
-    # watch for.
+    # the agent signing in to Xbox Live.
+    #
+    # One thing tries UDP and stays refused on purpose. Each bot and the agent
+    # also try the public address the server advertises; their session runs on
+    # the server's pod address, which the server opens first, so admitting the
+    # public one would open UDP to the internet for nothing.
     externalEgress: true
     extraNetworkPolicies:
       # The default tier has no rule for a namespace's own pods talking to
@@ -79,13 +82,13 @@ namespaces:
             - ports:
                 - port: 31132
                   protocol: UDP
-      # The second route in that the chart keeps a Service for: signaling
-      # over TCP and one UDP port per player. The server does not speak it
-      # today, so none of this has been seen carrying traffic. Kept apart
-      # from the rule above so that a port range the engine refused could not
-      # take the port players actually use down with it. It opens the way in
-      # only: a server that starts connections out to its players would need
-      # egress nothing here grants.
+      # The transport the server speaks: signaling over TCP and one UDP port
+      # per player. Kept apart from the rule above so that a port range the
+      # engine refused could not take the other down with it. It opens the way
+      # in only. The server also sends first to the addresses a client offers,
+      # which same-namespace traffic covers for pods and nothing covers for a
+      # player outside the cluster, so such a player has to be the one whose
+      # packets arrive first.
       - name: allow-game-nethernet-ingress
         spec:
           podSelector:
@@ -100,6 +103,77 @@ namespaces:
                 - port: 31160
                   endPort: 31179
                   protocol: UDP
+      # The other game servers, each on its own ports and for the same reason
+      # naming no source. The lab is on RakNet for now, one UDP port, and its
+      # NetherNet ports are open beside it for players. That is not all that
+      # switching it back needs: the signed-in crew units would then signal
+      # through a node port, which nothing here lets them dial.
+      - name: allow-lab-game-ingress
+        spec:
+          podSelector:
+            matchLabels:
+              app: jdwillmsen-crew-lab-prd-minecraft-bedrock
+          policyTypes:
+            - Ingress
+          ingress:
+            - ports:
+                - port: 31136
+                  protocol: UDP
+                - port: 31136
+                  protocol: TCP
+                - port: 31140
+                  endPort: 31159
+                  protocol: UDP
+      - name: allow-proving-grounds-game-ingress
+        spec:
+          podSelector:
+            matchLabels:
+              app: jdwillmsen-proving-grounds-prd-minecraft-bedrock
+          policyTypes:
+            - Ingress
+          ingress:
+            - ports:
+                - port: 31200
+                  protocol: TCP
+                - port: 31210
+                  endPort: 31229
+                  protocol: UDP
+      # Scaled to nothing at present; without this it would come back
+      # unjoinable.
+      - name: allow-seed-game-ingress
+        spec:
+          podSelector:
+            matchLabels:
+              app: jdwillmsen-fwb-seed-prd-minecraft-bedrock
+          policyTypes:
+            - Ingress
+          ingress:
+            - ports:
+                - port: 31300
+                  protocol: TCP
+                - port: 31310
+                  endPort: 31329
+                  protocol: UDP
+      # The crew controller reads fleet metric history from Prometheus, where
+      # the tier opens only the telemetry port.
+      - name: allow-crew-control-metrics-egress
+        spec:
+          podSelector:
+            matchLabels:
+              app: crew-control
+          policyTypes:
+            - Egress
+          egress:
+            - to:
+                - namespaceSelector:
+                    matchLabels:
+                      kubernetes.io/metadata.name: monitoring
+                  podSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: prometheus
+              ports:
+                - port: 9090
+                  protocol: TCP
       # In-game chat answers come from the inference host on the LAN, which
       # the external allow excludes along with the rest of the LAN. One
       # address and one port, for the one workload that calls it.
@@ -118,6 +192,30 @@ namespaces:
                 - port: 8000
                   protocol: TCP
     extraCiliumNetworkPolicies:
+      # The bots, the agent and the join probe signal the server through its
+      # node port, at a node's address. No ipBlock matches a node, so this
+      # takes the entities: the server's node is a remote node to a pod
+      # elsewhere and the host to a pod beside it. The port is the node port,
+      # which is what the engine sees before the address is rewritten.
+      - name: allow-nethernet-signaling-egress
+        spec:
+          endpointSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - jdwillmsen-minecraft-fwb-prd-afk-bot
+                  - jdwillmsen-minecraft-fwb-prd-afk-bot-2
+                  - jdwillmsen-minecraft-fwb-prd-join-probe
+                  - jdwillmsen-minecraft-fwb-prd-server-agent
+          egress:
+            - toEntities:
+                - host
+                - remote-node
+              toPorts:
+                - ports:
+                    - port: "31134"
+                      protocol: TCP
       # The backup, the scheduled restart, the volume recovery that runs every
       # five minutes, the version check and the hook that holds a sync while
       # players are warned all drive the server through the cluster's API.
