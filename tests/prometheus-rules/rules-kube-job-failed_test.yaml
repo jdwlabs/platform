@@ -301,3 +301,261 @@ tests:
       - eval_time: 27m
         alertname: KubeJobFailed
         exp_alerts: []
+
+  # Every other run of a five-minute CronJob fails and each Job is deleted
+  # after eight minutes. The third failure starts at minute 25, so the alert
+  # fires after for:, KubeJobFailed stays quiet, and it clears once the first
+  # failure (minute 5) is more than 6h old.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x8 _x487'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x8 _x482'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x8 _x477'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-4"}'
+        values: '_x20 1200x8 _x472'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-4",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-4",condition="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-5"}'
+        values: '_x25 1500x8 _x467'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-5",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-5",condition="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-6"}'
+        values: '_x30 1800x8 _x462'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-6",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x30 1x8 _x462'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-6",condition="true"}'
+        values: '_x30 1x8 _x462'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+      - eval_time: 32m
+        alertname: CronJobFailingIntermittently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ns
+              owner_name: watchdog
+            exp_annotations:
+              summary: "CronJob ns/watchdog is failing intermittently"
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 32m
+        alertname: KubeJobFailed
+        exp_alerts: []
+      - eval_time: 360m
+        alertname: CronJobFailingIntermittently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ns
+              owner_name: watchdog
+            exp_annotations:
+              summary: "CronJob ns/watchdog is failing intermittently"
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 367m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+
+  # Isolated blips: two failures among successes do not page.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x8 _x487'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x8 _x487'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x8 _x482'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x8 _x482'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x8 _x477'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x8 _x477'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-4"}'
+        values: '_x20 1200x8 _x472'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-4",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-4",condition="true"}'
+        values: '_x20 1x8 _x472'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-5"}'
+        values: '_x25 1500x8 _x467'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-5",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-5",condition="true"}'
+        values: '_x25 1x8 _x467'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-6"}'
+        values: '_x30 1800x8 _x462'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-6",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x30 1x8 _x462'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-6",condition="true"}'
+        values: '_x30 1x8 _x462'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+
+  # A solid outage: successes before and after, none in between. Other rules
+  # page for this, so it must not page here as well.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x60 _x435'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x60 _x435'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x60 _x435'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x60 _x430'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x60 _x430'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x60 _x430'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x60 _x425'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x60 _x425'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x60 _x425'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-4"}'
+        values: '_x20 1200x60 _x420'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-4",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x20 1x60 _x420'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-4",condition="true"}'
+        values: '_x20 1x60 _x420'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-5"}'
+        values: '_x25 1500x60 _x415'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-5",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x25 1x60 _x415'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-5",condition="true"}'
+        values: '_x25 1x60 _x415'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-6"}'
+        values: '_x30 1800x60 _x410'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-6",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x30 1x60 _x410'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-6",condition="true"}'
+        values: '_x30 1x60 _x410'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+
+  # Old failed Jobs that nothing cleans up still exist but started more than
+  # 6h ago, so they stop counting.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x470 _x25'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x470 _x25'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x470 _x25'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x470 _x20'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x470 _x20'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x470 _x20'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x470 _x15'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x470 _x15'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x470 _x15'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-4"}'
+        values: '_x20 1200x470 _x10'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-4",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x20 1x470 _x10'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-4",condition="true"}'
+        values: '_x20 1x470 _x10'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-5"}'
+        values: '_x25 1500x470 _x5'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-5",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x25 1x470 _x5'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-5",condition="true"}'
+        values: '_x25 1x470 _x5'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-6"}'
+        values: '_x30 1800x470 _x1'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-6",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x30 1x470 _x1'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-6",condition="true"}'
+        values: '_x30 1x470 _x1'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CronJobFailingIntermittently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ns
+              owner_name: watchdog
+            exp_annotations:
+              summary: "CronJob ns/watchdog is failing intermittently"
+              description: "3 runs of watchdog failed in the last 6h, with successful runs in between. Clears once fewer than 3 failures remain in the window."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 400m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []
+
+  # Failures of different CronJobs in one namespace are not added together.
+  - interval: 1m
+    input_series:
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-1"}'
+        values: '_x5 300x60 _x435'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-1",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x5 1x60 _x435'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-1",condition="true"}'
+        values: '_x5 1x60 _x435'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-2"}'
+        values: '_x10 600x60 _x430'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-2",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x10 1x60 _x430'
+      - series: 'kube_job_complete{job="kube-state-metrics",namespace="ns",job_name="w-2",condition="true"}'
+        values: '_x10 1x60 _x430'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="w-3"}'
+        values: '_x15 900x60 _x425'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="w-3",owner_kind="CronJob",owner_name="watchdog",owner_is_controller="true"}'
+        values: '_x15 1x60 _x425'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="w-3",condition="true"}'
+        values: '_x15 1x60 _x425'
+      - series: 'kube_job_status_start_time{job="kube-state-metrics",namespace="ns",job_name="o-1"}'
+        values: '_x20 1200x60 _x420'
+      - series: 'kube_job_owner{job="kube-state-metrics",namespace="ns",job_name="o-1",owner_kind="CronJob",owner_name="other",owner_is_controller="true"}'
+        values: '_x20 1x60 _x420'
+      - series: 'kube_job_failed{job="kube-state-metrics",namespace="ns",job_name="o-1",condition="true"}'
+        values: '_x20 1x60 _x420'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CronJobFailingIntermittently
+        exp_alerts: []

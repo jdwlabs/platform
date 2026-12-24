@@ -32,6 +32,9 @@ covers every CronJob in the cluster with no opt-in:
 - `CronJobNeverSucceeded` — created over 24h ago, has never once completed
 - `CronJobLastRunDidNotSucceed` — fired, and has not succeeded in the hour since
 
+`CronJobFailingIntermittently`, in `rules-kube-job-failed.yaml` beside it, covers
+a CronJob whose failures alternate with successes.
+
 The 24h threshold is four times the interval of the slowest CronJob in the
 repo (`postgres-backup`, every 6h). **A CronJob scheduled less frequently than
 every 6h will false-positive against it** and needs either its own rule or a
