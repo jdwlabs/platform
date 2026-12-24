@@ -151,6 +151,16 @@ spec:
                   rclone delete gdrive:postgres-backups --min-age 7d --drive-use-trash=false \
                     --include 'prd-*.sql.gz' --max-depth 1 \
                     || echo "WARN: backup expiry failed" >&2
+                  # Read after expiry so it reflects what the Drive holds between
+                  # runs. The dump is already safe, so nothing here may fail the
+                  # run; a missing reading has its own alert. stderr is dropped
+                  # because a token refresh failure can echo the credential.
+                  # KILL follows TERM: this job has no deadline and forbids
+                  # overlap, so a stuck process would hold off later backups.
+                  if ! timeout -k 10 60 rclone about gdrive: --json > /result/about.json 2>/dev/null; then
+                    rm -f /result/about.json
+                    echo "WARN: could not read the Drive quota" >&2
+                  fi
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -231,6 +241,23 @@ spec:
                     echo "# HELP backup_min_artifact_bytes Size below which this producer's artifact is suspect."
                     echo "# TYPE backup_min_artifact_bytes gauge"
                     echo "backup_min_artifact_bytes{${L}} ${MIN_BYTES}"
+                    # Published only when both values are numbers: a remote
+                    # with no quota reports neither, and absence is alerted on.
+                    # Free goes negative once the account is over quota.
+                    FREE="$(jq -r '.free' /result/about.json 2>/dev/null || true)"
+                    TOTAL="$(jq -r '.total' /result/about.json 2>/dev/null || true)"
+                    if [[ "$FREE" =~ ^-?[0-9]+$ && "$TOTAL" =~ ^[0-9]+$ ]]; then
+                      D="backup_job=\"${BACKUP_JOB}\""
+                      echo "# HELP backup_drive_free_bytes Free space on the Drive account holding the dumps."
+                      echo "# TYPE backup_drive_free_bytes gauge"
+                      echo "backup_drive_free_bytes{${D}} ${FREE}"
+                      echo "# HELP backup_drive_total_bytes Quota of that account."
+                      echo "# TYPE backup_drive_total_bytes gauge"
+                      echo "backup_drive_total_bytes{${D}} ${TOTAL}"
+                      echo "# HELP backup_drive_quota_read_timestamp_seconds Unix time the quota was last read."
+                      echo "# TYPE backup_drive_quota_read_timestamp_seconds gauge"
+                      echo "backup_drive_quota_read_timestamp_seconds{${D}} ${TS}"
+                    fi
                   } > /tmp/metrics.txt
                   kubectl create configmap "$METRICS_CM" -n database \
                     --from-file=metrics.txt=/tmp/metrics.txt \
