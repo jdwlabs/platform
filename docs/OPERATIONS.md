@@ -921,8 +921,9 @@ error:
 
 ```
 {namespace="ai-sre", container="relay"} |= "jira upsert failed"
-``` While a
-dead-man's switch is firing, treat the Alertmanager UI as the warning feed.
+```
+
+While a dead-man's switch is firing, treat the Alertmanager UI as the warning feed.
 
 Being `critical` also makes those two inhibit sources (see "Who gets what"
 above). No warning currently shares an `alertname` with either, so nothing is
