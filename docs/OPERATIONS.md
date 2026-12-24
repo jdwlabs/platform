@@ -1113,7 +1113,8 @@ the iSCSI driver config. It is not the Go mount helper that does this for
 in-tree volumes — that code is not on this driver's path at all, so do not
 assume a clean detach repairs anything on a driver where the option is off.
 
-That gap is closed. `nodeLogs` stays disabled in the monitoring collector for
+That gap closes once the nodes have their `KmsgLogConfig`; until then the two
+alerts below cannot fire. `nodeLogs` stays disabled in the monitoring collector for
 the reason given above — Talos has no journald for it to read — but the
 kernel's ring buffer reaches Loki over the separate `alloy-logs` DaemonSet
 listener described under "Node kernel logs" earlier in this section, and the
