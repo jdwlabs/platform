@@ -5,11 +5,16 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 
 	"sigs.k8s.io/yaml"
 )
+
+// Six digits only: consumers convert the value to RGB, so shorthand and alpha
+// forms are not interchangeable with it.
+var brandColorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
 // ValidateFile loads a single tenant.yaml from disk and returns nil on success.
 func ValidateFile(path string) error {
@@ -161,6 +166,9 @@ func validateTenant(path string, t *Tenant) error {
 		if len(missing) > 0 {
 			return fmt.Errorf("%s: observability missing fields: %s", path, strings.Join(missing, ","))
 		}
+	}
+	if !brandColorPattern.MatchString(t.BrandColor) {
+		return fmt.Errorf("%s: brandColor must be a quoted #rrggbb hex color, got %q", path, t.BrandColor)
 	}
 	return nil
 }

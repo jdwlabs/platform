@@ -1,5 +1,6 @@
 name: platform
 displayName: "Platform Infrastructure"
+brandColor: "#06b6d4"
 githubOrg: jdwlabs
 contacts:
   - jdwillmsen@gmail.com

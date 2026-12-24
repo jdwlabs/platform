@@ -3,6 +3,7 @@ package tenants
 // Tenant mirrors the on-disk tenant.yaml structure.
 type Tenant struct {
 	Name          string         `yaml:"name" json:"name"`
+	BrandColor    string         `yaml:"brandColor" json:"brandColor"`
 	Namespaces    []Namespace    `yaml:"namespaces" json:"namespaces"`
 	Services      []Service      `yaml:"services" json:"services"`
 	Observability *Observability `yaml:"observability,omitempty" json:"observability,omitempty"`

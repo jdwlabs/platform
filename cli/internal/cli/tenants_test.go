@@ -19,7 +19,7 @@ func TestTenantsValidate_HappyPath(t *testing.T) {
 	if err := os.MkdirAll(tenantDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("name: demo\nnamespaces:\n  - name: demo\nservices: []\n")
+	data := []byte("name: demo\nbrandColor: \"#06b6d4\"\nnamespaces:\n  - name: demo\nservices: []\n")
 	if err := os.WriteFile(filepath.Join(tenantDir, "tenant.yaml"), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
