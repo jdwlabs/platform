@@ -69,8 +69,9 @@ jobs:
         if: steps.kubeconform-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSLo kubeconform.tar.gz \
-            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            kubeconform.tar.gz
           echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum -c -
           tar -xzf kubeconform.tar.gz kubeconform
           sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
@@ -78,13 +79,24 @@ jobs:
       # before validation depends on it.
       - name: Verify kubeconform version
         run: kubeconform -v
+      # The key changes weekly so an updated upstream schema is picked up.
+      - name: Name this week's schema cache
+        id: schema-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Cache kubeconform schemas
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/kubeconform-schemas
+          key: kubeconform-schemas-manifests-${{ steps.schema-week.outputs.week }}
       - name: Validate Kubernetes manifests
+        env:
+          KUBECONFORM_CACHE: ${{ runner.temp }}/kubeconform-schemas
         run: |
           find tenants -name '*.yaml' \
             ! -name 'values.yaml' \
             ! -name 'tenant.yaml' \
             ! -path '*/helm-charts/*' | \
-            xargs kubeconform \
+            xargs bash tools/kubeconform-retry.sh \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
               -ignore-missing-schemas \
@@ -115,8 +127,9 @@ jobs:
           PROMETHEUS_VERSION: "3.5.0"
           PROMETHEUS_SHA256: "e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a"
         run: |
-          curl -sSLo prometheus.tar.gz \
-            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}/prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz" \
+            prometheus.tar.gz
           echo "${PROMETHEUS_SHA256}  prometheus.tar.gz" | sha256sum -c -
           tar -xzf prometheus.tar.gz --wildcards '*/promtool' --strip-components=1
           sudo mv promtool /usr/local/bin/
@@ -155,8 +168,9 @@ jobs:
           ALERTMANAGER_VERSION: "0.33.1"
           ALERTMANAGER_SHA256: "93d802cba6a8d27239d747ce117df7648d326ab67394e32247540b030e9842ba"
         run: |
-          curl -sSLo alertmanager.tar.gz \
-            "https://github.com/prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64.tar.gz"
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64.tar.gz" \
+            alertmanager.tar.gz
           echo "${ALERTMANAGER_SHA256}  alertmanager.tar.gz" | sha256sum -c -
           tar -xzf alertmanager.tar.gz --wildcards '*/amtool' --strip-components=1
           sudo mv amtool /usr/local/bin/
@@ -233,7 +247,8 @@ jobs:
         run: |
           status=0
           while read -r canonical local; do
-            curl -fsSL "https://raw.githubusercontent.com/jdwlabs/.github/${CANONICAL_REF}/${canonical}" -o canonical.tmp
+            python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+              "https://raw.githubusercontent.com/jdwlabs/.github/${CANONICAL_REF}/${canonical}" canonical.tmp
             if ! git diff --no-index --exit-code canonical.tmp "$local"; then
               echo "::error file=$local::$local differs from jdwlabs/.github@${CANONICAL_REF}:$canonical — re-vendor it (or bump CANONICAL_REF)"
               status=1
@@ -448,18 +463,30 @@ jobs:
         if: steps.kubeconform-cache.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSLo kubeconform.tar.gz \
-            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            kubeconform.tar.gz
           echo "${KUBECONFORM_SHA256}  kubeconform.tar.gz" | sha256sum -c -
           tar -xzf kubeconform.tar.gz kubeconform
           sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
       - name: Verify kubeconform version
         run: kubeconform -v
+      # The key changes weekly so an updated upstream schema is picked up.
+      - name: Name this week's schema cache
+        id: schema-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - name: Cache kubeconform schemas
+        uses: actions/cache@v6.1.0
+        with:
+          path: ${{ runner.temp }}/kubeconform-schemas
+          key: kubeconform-schemas-charts-${{ steps.schema-week.outputs.week }}
       - name: Render + validate each chart
+        env:
+          KUBECONFORM_CACHE: ${{ runner.temp }}/kubeconform-schemas
         run: |
           for chart in helm-charts/*/; do
             echo "Rendering $chart"
-            helm template "$(basename "$chart")" "$chart" | kubeconform \
+            helm template "$(basename "$chart")" "$chart" | bash tools/kubeconform-retry.sh --stdin \
               -schema-location default \
               -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
               -ignore-missing-schemas \
