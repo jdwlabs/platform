@@ -40,15 +40,15 @@ tests:
         alertname: JdwillmsenMinecraftVolumeRecoveryAbsent
         exp_alerts: []
 
-  # Acceptance case: it runs but cannot act. The CronJob is present and
+  # Acceptance case: it runs but its runs fail. The CronJob is present and
   # unsuspended and its Jobs are being created on schedule, so every check
   # that asks "did it run" reports healthy — the absent() half included, which
   # is asserted here rather than assumed. Only the Job outcome shows the
-  # denial. The three `reason` series are what kube-state-metrics actually
+  # failure. The three `reason` series are what kube-state-metrics actually
   # emits per failed Job; if the rule stopped collapsing them the count would
   # be wrong.
   - interval: 1m
-    name: RBAC-denied actor runs on schedule and still alerts
+    name: a check that runs on schedule but fails still alerts
     input_series:
       - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="jdwillmsen-minecraft-fwb-prd-volume-recovery"}'
         values: '0+0x180'
