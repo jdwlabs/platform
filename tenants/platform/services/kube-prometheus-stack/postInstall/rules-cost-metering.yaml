@@ -1,0 +1,206 @@
+# Per-namespace resource shares and an estimated electricity cost. Inputs that
+# are not measurements live in rules-cost-config.yaml.
+#
+# Power is drawn by the physical hosts, so it is estimated there and only the
+# part matching each node VM's CPU use counts as the cluster's. Idle draw is
+# carried along with it, in proportion to use.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cost-metering-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: cost-shares
+      rules:
+        - record: namespace:tenant:info
+          expr: |
+            max by (namespace, tenant) (
+              label_replace(kube_namespace_labels, "tenant", "$1", "label_platform_jdwlabs_io_tenant", "(.*)")
+            )
+
+        # The denominator is what the node VMs spent, so kernel, kubelet and
+        # other non-container time is left over for the (system) row. It never
+        # drops below the container sum, which would make that row negative.
+        - record: namespace:cpu_usage_share:ratio
+          expr: |
+            (
+              (
+                sum by (namespace) (rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+                / scalar(
+                  (
+                    sum(rate(node_cpu_seconds_total{job="node-exporter", mode!~"idle|iowait|steal"}[5m]))
+                    >= sum(rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+                  )
+                  or sum(rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+                )
+              )
+              * on (namespace) group_left (tenant) namespace:tenant:info
+            )
+            or on (namespace)
+            (
+              sum by (namespace) (rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+              / scalar(
+                (
+                  sum(rate(node_cpu_seconds_total{job="node-exporter", mode!~"idle|iowait|steal"}[5m]))
+                  >= sum(rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+                )
+                or sum(rate(container_cpu_usage_seconds_total{job="kubelet", metrics_path="/metrics/cadvisor", container!=""}[5m]))
+              )
+            )
+        - record: namespace:cpu_usage_share:ratio
+          expr: clamp_min(1 - sum(namespace:cpu_usage_share:ratio{namespace!="(system)"}), 0)
+          labels:
+            namespace: (system)
+
+        - record: namespace:memory_usage_share:ratio
+          expr: |
+            (
+              (
+                sum by (namespace) (container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+                / scalar(
+                  (
+                    sum(node_memory_MemTotal_bytes{job="node-exporter"} - node_memory_MemAvailable_bytes{job="node-exporter"})
+                    >= sum(container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+                  )
+                  or sum(container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+                )
+              )
+              * on (namespace) group_left (tenant) namespace:tenant:info
+            )
+            or on (namespace)
+            (
+              sum by (namespace) (container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+              / scalar(
+                (
+                  sum(node_memory_MemTotal_bytes{job="node-exporter"} - node_memory_MemAvailable_bytes{job="node-exporter"})
+                  >= sum(container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+                )
+                or sum(container_memory_working_set_bytes{job="kubelet", metrics_path="/metrics/cadvisor", container!=""})
+              )
+            )
+        - record: namespace:memory_usage_share:ratio
+          expr: clamp_min(1 - sum(namespace:memory_usage_share:ratio{namespace!="(system)"}), 0)
+          labels:
+            namespace: (system)
+
+        # Requested bytes, not written bytes: the request is what is held back
+        # from everyone else.
+        - record: namespace:storage_request_share:ratio
+          expr: |
+            (
+              (
+                sum by (namespace) (kube_persistentvolumeclaim_resource_requests_storage_bytes)
+                / scalar(sum(kube_persistentvolumeclaim_resource_requests_storage_bytes))
+              )
+              * on (namespace) group_left (tenant) namespace:tenant:info
+            )
+            or on (namespace)
+            (
+              sum by (namespace) (kube_persistentvolumeclaim_resource_requests_storage_bytes)
+              / scalar(sum(kube_persistentvolumeclaim_resource_requests_storage_bytes))
+            )
+
+        # Only NAS-backed claims carry NAS power; replicated volumes sit on host
+        # disks whose draw is already in the host estimate.
+        - record: namespace:nas_storage_request_share:ratio
+          expr: |
+            (
+              (
+                sum by (namespace) (
+                  kube_persistentvolumeclaim_resource_requests_storage_bytes
+                  * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_info{storageclass=~"truenas-.*"})
+                )
+                / scalar(sum(
+                  kube_persistentvolumeclaim_resource_requests_storage_bytes
+                  * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_info{storageclass=~"truenas-.*"})
+                ))
+              )
+              * on (namespace) group_left (tenant) namespace:tenant:info
+            )
+            or on (namespace)
+            (
+              sum by (namespace) (
+                kube_persistentvolumeclaim_resource_requests_storage_bytes
+                * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_info{storageclass=~"truenas-.*"})
+              )
+              / scalar(sum(
+                kube_persistentvolumeclaim_resource_requests_storage_bytes
+                * on (namespace, persistentvolumeclaim) group_left () max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_info{storageclass=~"truenas-.*"})
+              ))
+            )
+
+    - name: cost-power
+      rules:
+        - record: host:cpu_busy_cores:rate5m
+          expr: sum by (host) (rate(node_cpu_seconds_total{job="pve-node", mode!~"idle|iowait|steal"}[5m]))
+
+        - record: host:estimated_power_watts
+          expr: |
+            homelab:host_power_idle_watts
+            + on (host) (homelab:host_power_max_watts - on (host) homelab:host_power_idle_watts)
+              * on (host) (
+                host:cpu_busy_cores:rate5m
+                / on (host) count by (host) (node_cpu_seconds_total{job="pve-node", mode="idle"})
+              )
+
+        # Guest CPU time over host CPU time. Capped because the two are sampled
+        # separately and a guest can briefly read higher than its host.
+        - record: host:kubernetes_power_fraction:ratio
+          expr: |
+            clamp_max(
+              sum by (host) (
+                label_replace(
+                  sum by (instance) (rate(node_cpu_seconds_total{job="node-exporter", mode!~"idle|iowait|steal"}[5m]))
+                  * on (instance) group_left (nodename) node_uname_info{job="node-exporter"},
+                  "node", "$1", "nodename", "(.*)"
+                )
+                * on (node) group_left (host) homelab:node_host:info
+              )
+              / on (host) host:cpu_busy_cores:rate5m,
+              1
+            )
+
+        - record: cluster:estimated_compute_power_watts:sum
+          expr: sum(host:estimated_power_watts * on (host) host:kubernetes_power_fraction:ratio)
+
+        - record: cluster:estimated_power_watts:sum
+          expr: sum(host:estimated_power_watts) + sum(homelab:nas_power_watts)
+
+    # Joins, not scalar(): scalar() of a missing series is NaN, and one NaN sample
+    # spoils every sum over time that includes it. A join records nothing instead.
+    - name: cost-attribution
+      rules:
+        - record: namespace_resource:estimated_power_watts
+          expr: |
+            namespace:cpu_usage_share:ratio
+            * on () group_left () cluster:estimated_compute_power_watts:sum
+            * on () group_left () homelab:cost_cpu_weight:ratio
+          labels:
+            resource: cpu
+        - record: namespace_resource:estimated_power_watts
+          expr: |
+            namespace:memory_usage_share:ratio
+            * on () group_left () cluster:estimated_compute_power_watts:sum
+            * on () group_left () (1 - homelab:cost_cpu_weight:ratio)
+          labels:
+            resource: memory
+        - record: namespace_resource:estimated_power_watts
+          expr: namespace:nas_storage_request_share:ratio * on () group_left () homelab:nas_power_watts
+          labels:
+            resource: storage
+        # Hypervisor overhead and VMs that are not Kubernetes nodes.
+        - record: namespace_resource:estimated_power_watts
+          expr: sum(host:estimated_power_watts) - cluster:estimated_compute_power_watts:sum
+          labels:
+            namespace: (outside cluster)
+            resource: outside
+
+        - record: namespace:estimated_power_watts
+          expr: sum by (namespace, tenant) (namespace_resource:estimated_power_watts)
+
+        - record: namespace:estimated_cost_usd_per_hour
+          expr: namespace:estimated_power_watts / 1000 * on () group_left () homelab:electricity_price_usd_per_kwh
+
+        - record: cluster:estimated_cost_usd_per_hour:sum
+          expr: cluster:estimated_power_watts:sum / 1000 * homelab:electricity_price_usd_per_kwh

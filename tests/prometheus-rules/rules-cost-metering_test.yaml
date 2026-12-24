@@ -1,0 +1,166 @@
+# Unit tests for per-namespace resource shares and estimated electricity cost.
+#
+# The inputs stand in for the config rules so the arithmetic is exact and does
+# not move when an estimate is retuned. Two hosts draw 20W and 200W, the NAS
+# 50W: 270W in all, of which 210W belongs to the node VMs.
+rule_files:
+  - rules/cost-metering-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'homelab:electricity_price_usd_per_kwh'
+        values: '1x30'
+      - series: 'homelab:cost_cpu_weight:ratio'
+        values: '0.5x30'
+      - series: 'homelab:nas_power_watts'
+        values: '50x30'
+      - series: 'homelab:host_power_idle_watts{host="pve1"}'
+        values: '10x30'
+      - series: 'homelab:host_power_max_watts{host="pve1"}'
+        values: '30x30'
+      - series: 'homelab:node_host:info{node="node-a",host="pve1"}'
+        values: '1x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve1",instance="pve1:9100",cpu="0",mode="user"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve1",instance="pve1:9100",cpu="0",mode="idle"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve1",instance="pve1:9100",cpu="1",mode="user"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve1",instance="pve1:9100",cpu="1",mode="idle"}'
+        values: '0+30x30'
+      - series: 'homelab:host_power_idle_watts{host="pve5"}'
+        values: '100x30'
+      - series: 'homelab:host_power_max_watts{host="pve5"}'
+        values: '300x30'
+      - series: 'homelab:node_host:info{node="node-b",host="pve5"}'
+        values: '1x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve5",instance="pve5:9100",cpu="0",mode="user"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve5",instance="pve5:9100",cpu="0",mode="idle"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve5",instance="pve5:9100",cpu="1",mode="user"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="pve-node",host="pve5",instance="pve5:9100",cpu="1",mode="idle"}'
+        values: '0+30x30'
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="node-a:9100",cpu="0",mode="user"}'
+        values: '0+30x30'
+      - series: 'node_uname_info{job="node-exporter",instance="node-a:9100",nodename="node-a"}'
+        values: '1x30'
+      - series: 'node_memory_MemTotal_bytes{job="node-exporter",instance="node-a:9100"}'
+        values: '800x30'
+      - series: 'node_memory_MemAvailable_bytes{job="node-exporter",instance="node-a:9100"}'
+        values: '300x30'
+      - series: 'node_cpu_seconds_total{job="node-exporter",instance="node-b:9100",cpu="0",mode="user"}'
+        values: '0+60x30'
+      - series: 'node_uname_info{job="node-exporter",instance="node-b:9100",nodename="node-b"}'
+        values: '1x30'
+      - series: 'node_memory_MemTotal_bytes{job="node-exporter",instance="node-b:9100"}'
+        values: '800x30'
+      - series: 'node_memory_MemAvailable_bytes{job="node-exporter",instance="node-b:9100"}'
+        values: '300x30'
+      - series: 'container_cpu_usage_seconds_total{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="alpha",pod="p"}'
+        values: '0+45x30'
+      - series: 'container_memory_working_set_bytes{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="alpha",pod="p"}'
+        values: '600x30'
+      - series: 'container_cpu_usage_seconds_total{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="beta",pod="p"}'
+        values: '0+18x30'
+      - series: 'container_memory_working_set_bytes{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="beta",pod="p"}'
+        values: '200x30'
+      - series: 'kube_namespace_labels{namespace="alpha",label_platform_jdwlabs_io_tenant="jdwlabs"}'
+        values: '1x30'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="alpha",persistentvolumeclaim="d"}'
+        values: '30x30'
+      - series: 'kube_persistentvolumeclaim_info{namespace="alpha",persistentvolumeclaim="d",storageclass="truenas-nfs"}'
+        values: '1x30'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="beta",persistentvolumeclaim="d"}'
+        values: '10x30'
+      - series: 'kube_persistentvolumeclaim_info{namespace="beta",persistentvolumeclaim="d",storageclass="truenas-iscsi"}'
+        values: '1x30'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="beta",persistentvolumeclaim="r"}'
+        values: '60x30'
+      - series: 'kube_persistentvolumeclaim_info{namespace="beta",persistentvolumeclaim="r",storageclass="longhorn"}'
+        values: '1x30'
+    promql_expr_test:
+      - expr: 'round(namespace:cpu_usage_share:ratio, 0.001)'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{namespace="(system)"}'
+            value: 0.3
+          - labels: '{namespace="alpha",tenant="jdwlabs"}'
+            value: 0.5
+          - labels: '{namespace="beta"}'
+            value: 0.2
+      - expr: 'round(namespace:memory_usage_share:ratio, 0.001)'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{namespace="(system)"}'
+            value: 0.2
+          - labels: '{namespace="alpha",tenant="jdwlabs"}'
+            value: 0.6
+          - labels: '{namespace="beta"}'
+            value: 0.2
+      - expr: 'round(namespace:storage_request_share:ratio, 0.001)'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{namespace="alpha",tenant="jdwlabs"}'
+            value: 0.3
+          - labels: '{namespace="beta"}'
+            value: 0.7
+      - expr: 'round(namespace:estimated_power_watts, 0.001)'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{namespace="(outside cluster)"}'
+            value: 10
+          - labels: '{namespace="(system)"}'
+            value: 52.5
+          - labels: '{namespace="alpha",tenant="jdwlabs"}'
+            value: 153
+          - labels: '{namespace="beta"}'
+            value: 54.5
+      # The rows must account for the whole draw, within 5%.
+      - expr: 'abs(sum(namespace:estimated_cost_usd_per_hour) / 0.27 - 1) < bool 0.05'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: 'abs(sum(namespace:estimated_cost_usd_per_hour) / scalar(cluster:estimated_cost_usd_per_hour:sum) - 1) < bool 0.05'
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 1
+
+  # Host metrics are missing, so compute power is unknown. Only the NAS row can be
+  # recorded; a NaN here would spoil every later sum over time.
+  - interval: 1m
+    input_series:
+      - series: 'homelab:electricity_price_usd_per_kwh'
+        values: '1x30'
+      - series: 'homelab:cost_cpu_weight:ratio'
+        values: '0.5x30'
+      - series: 'homelab:nas_power_watts'
+        values: '50x30'
+      - series: 'container_cpu_usage_seconds_total{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="alpha",pod="p"}'
+        values: '0+45x30'
+      - series: 'container_memory_working_set_bytes{job="kubelet",metrics_path="/metrics/cadvisor",container="app",namespace="alpha",pod="p"}'
+        values: '600x30'
+      - series: 'kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="alpha",persistentvolumeclaim="d"}'
+        values: '30x30'
+      - series: 'kube_persistentvolumeclaim_info{namespace="alpha",persistentvolumeclaim="d",storageclass="truenas-nfs"}'
+        values: '1x30'
+    promql_expr_test:
+      - expr: 'namespace:cpu_usage_share:ratio{namespace="alpha"}'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'namespace:cpu_usage_share:ratio{namespace="alpha"}'
+            value: 1
+      - expr: 'namespace_resource:estimated_power_watts'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'namespace_resource:estimated_power_watts{namespace="alpha",resource="storage"}'
+            value: 50
+      - expr: 'namespace:estimated_cost_usd_per_hour'
+        eval_time: 20m
+        exp_samples:
+          - labels: 'namespace:estimated_cost_usd_per_hour{namespace="alpha"}'
+            value: 0.05
