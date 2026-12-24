@@ -1,0 +1,77 @@
+# rest-server on the NAS, which stores the nightly session backups. It serves
+# HTTPS only, and only its `metrics` user may read /metrics.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: session-archive-metrics
+  namespace: monitoring
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: session-archive-metrics
+    template:
+      type: Opaque
+      data:
+        # Fixed by the server, which compares the user name; not a choice.
+        username: metrics
+        password: "{{ .password }}"
+  data:
+    - secretKey: password
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: session-archive-metrics
+        property: password
+---
+# The internal CA's public certificate, the same file as terraform/minio-ca.crt
+# in jdwlabs/infrastructure. Replace both when the CA is replaced.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: session-archive-ca
+  namespace: monitoring
+data:
+  ca.crt: |
+    -----BEGIN CERTIFICATE-----
+    MIIBqzCCAVCgAwIBAgIUT0+mMv1nLJ4iotAz5LOz45kQuIkwCgYIKoZIzj0EAwIw
+    ITEfMB0GA1UEAwwWamR3bGFicyBtaW5pby1zdGF0ZSBDQTAeFw0yNjA3MjQwNDEx
+    MzBaFw0zNjA3MjEwNDExMzBaMCExHzAdBgNVBAMMFmpkd2xhYnMgbWluaW8tc3Rh
+    dGUgQ0EwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR04UpOzsKhUA0CsBSilAtu
+    wJ7dVasIcmcEnThHvyW2UcRxntDGdAtCCdHJ3s74Hf2IDWJayAmHmys1+AvLvXtB
+    o2YwZDAdBgNVHQ4EFgQUfYej3B+AJ+KIUd3Rd0eu6Jk+BAIwHwYDVR0jBBgwFoAU
+    fYej3B+AJ+KIUd3Rd0eu6Jk+BAIwEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8B
+    Af8EBAMCAQYwCgYIKoZIzj0EAwIDSQAwRgIhALI/fndx0E1kGpOjfOnJgNjbeHNE
+    927ggCPcewQowHP9AiEA9iCRX6Ug0APXrVcUiKf8xAmrccYPqYyhCXSV8GMYghw=
+    -----END CERTIFICATE-----
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: session-archive
+  namespace: monitoring
+spec:
+  # Outside the cluster, so a static target is the only discovery available.
+  jobName: session-archive
+  scheme: HTTPS
+  metricsPath: /metrics
+  staticConfigs:
+    - targets:
+        # Port 0 is a placeholder and never answers. Set the server's real
+        # port before this is deployed.
+        - 192.168.1.205:0
+  basicAuth:
+    username:
+      name: session-archive-metrics
+      key: username
+    password:
+      name: session-archive-metrics
+      key: password
+  tlsConfig:
+    ca:
+      configMap:
+        name: session-archive-ca
+        key: ca.crt
