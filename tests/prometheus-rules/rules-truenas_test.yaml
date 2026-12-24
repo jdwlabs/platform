@@ -618,3 +618,127 @@ tests:
       - eval_time: 6m
         alertname: TrueNASPoolDegraded
         exp_alerts: []
+
+  # A chart the NAS stops sending expires from the exporter while everything
+  # else keeps flowing, which no other rule in this file notices.
+  - interval: 1m
+    name: both CPU series missing with the exporter up pages each one
+    input_series:
+      - series: 'up{job="truenas-graphite-exporter"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              metric: truenas_cpu_temperature_celsius
+              sensor: package
+            exp_annotations:
+              summary: "TrueNAS truenas_cpu_temperature_celsius is missing"
+              description: >-
+                truenas_cpu_temperature_celsius has had no series for 15m while the graphite
+                exporter is up, so anything built on it has no data. If other
+                truenas_* series are current, the NAS has stopped sending or has
+                renamed this chart: check the CPU graphs under Reporting in the
+                TrueNAS UI, and compare the pushed Graphite paths with
+                truenas-graphite-exporter-mapping.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+          - exp_labels:
+              severity: warning
+              metric: truenas_cpu_usage_percent
+            exp_annotations:
+              summary: "TrueNAS truenas_cpu_usage_percent is missing"
+              description: >-
+                truenas_cpu_usage_percent has had no series for 15m while the graphite
+                exporter is up, so anything built on it has no data. If other
+                truenas_* series are current, the NAS has stopped sending or has
+                renamed this chart: check the CPU graphs under Reporting in the
+                TrueNAS UI, and compare the pushed Graphite paths with
+                truenas-graphite-exporter-mapping.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - interval: 1m
+    name: CPU temperature alone going missing pages
+    input_series:
+      - series: 'up{job="truenas-graphite-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_cpu_temperature_celsius{host="truenas",sensor="package"}'
+        values: '38+0x5 stale'
+      - series: 'truenas_cpu_usage_percent{host="truenas",cpu="total"}'
+        values: '5+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              metric: truenas_cpu_temperature_celsius
+              sensor: package
+            exp_annotations:
+              summary: "TrueNAS truenas_cpu_temperature_celsius is missing"
+              description: >-
+                truenas_cpu_temperature_celsius has had no series for 15m while the graphite
+                exporter is up, so anything built on it has no data. If other
+                truenas_* series are current, the NAS has stopped sending or has
+                renamed this chart: check the CPU graphs under Reporting in the
+                TrueNAS UI, and compare the pushed Graphite paths with
+                truenas-graphite-exporter-mapping.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - interval: 1m
+    name: CPU usage alone going missing pages
+    input_series:
+      - series: 'up{job="truenas-graphite-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_cpu_temperature_celsius{host="truenas",sensor="package"}'
+        values: '38+0x30'
+      - series: 'truenas_cpu_usage_percent{host="truenas",cpu="total"}'
+        values: '5+0x5 stale'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              metric: truenas_cpu_usage_percent
+            exp_annotations:
+              summary: "TrueNAS truenas_cpu_usage_percent is missing"
+              description: >-
+                truenas_cpu_usage_percent has had no series for 15m while the graphite
+                exporter is up, so anything built on it has no data. If other
+                truenas_* series are current, the NAS has stopped sending or has
+                renamed this chart: check the CPU graphs under Reporting in the
+                TrueNAS UI, and compare the pushed Graphite paths with
+                truenas-graphite-exporter-mapping.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - interval: 1m
+    name: present CPU series stay silent
+    input_series:
+      - series: 'up{job="truenas-graphite-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_cpu_temperature_celsius{host="truenas",sensor="package"}'
+        values: '38+0x30'
+      - series: 'truenas_cpu_usage_percent{host="truenas",cpu="total"}'
+        values: '5+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts: []
+
+  - interval: 1m
+    name: an exporter that is down does not also page missing CPU series
+    input_series:
+      - series: 'up{job="truenas-graphite-exporter"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASCPUMetricsMissing
+        exp_alerts: []
