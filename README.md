@@ -99,6 +99,7 @@ Whatever you reuse, replace the GitHub orgs, `repoURL`s, DNS names, chart versio
 - [Architecture](docs/ARCHITECTURE.md)
 - [Tenant Model](docs/TENANT-MODEL.md)
 - [Onboarding Guide](docs/ONBOARDING.md)
+- [Status Page Incident and Maintenance Runbook](docs/STATUS-PAGE-RUNBOOK.md)
 - [Observability: Dashboards-as-Code & Multi-Tenancy](docs/observability/DASHBOARDS-AND-MULTITENANCY.md) — design proposal
 - [Contributing](CONTRIBUTING.md)
 
