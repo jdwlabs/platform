@@ -25,6 +25,8 @@ import urllib.request
 from pathlib import Path
 
 import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retry_http import DownloadOutage, fetch as fetch_http
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TENANT_FILE = REPO_ROOT / "tenants/platform/tenant.yaml"
@@ -61,8 +63,7 @@ def chart_revision() -> str:
 def fetch(basename: str, revision: str) -> str:
     url = UPSTREAM_URL.format(revision=revision, basename=basename)
     try:
-        with urllib.request.urlopen(url, timeout=30) as resp:
-            text = resp.read().decode("utf-8")
+        text = fetch_http(url, timeout=30).decode("utf-8")
     except urllib.error.HTTPError as exc:
         raise SystemExit(
             f"fetch failed for {basename} at chart revision {revision}: "
@@ -71,6 +72,8 @@ def fetch(basename: str, revision: str) -> str:
             "check charts/kube-prometheus-stack/charts/crds/crds/ at that tag "
             "and update UPSTREAM_URL in this script."
         ) from exc
+    except DownloadOutage as exc:
+        raise SystemExit(f"upstream outage fetching {basename}: {exc}") from exc
     # Upstream ships a leading '---\n# <source url>\n---\n' header before the
     # actual CRD document. Splicing that in verbatim would add a spurious
     # empty document to foundation-crds.yaml's document list, so strip down

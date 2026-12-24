@@ -58,12 +58,13 @@ import sys
 import tarfile
 import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
 from importlib.util import module_from_spec, spec_from_file_location
 
 import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retry_http import fetch as fetch_http
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST_FILE = REPO_ROOT / "tools/remote-chart-image-pin-allowlist.yaml"
@@ -182,9 +183,9 @@ def deep_merge(base, overlay):
 
 
 def _get(url: str, headers: dict | None = None) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
-        return response.read()
+    return fetch_http(
+        url, timeout=HTTP_TIMEOUT, headers={"User-Agent": USER_AGENT, **(headers or {})}
+    )
 
 
 def _read_top_level(tar: tarfile.TarFile, chart: str, basename: str) -> str | None:

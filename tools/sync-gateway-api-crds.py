@@ -27,10 +27,11 @@ import difflib
 import re
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retry_http import DownloadOutage, fetch as fetch_http
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PIN_FILE = REPO_ROOT / "tools/gateway-api-crd-pin.yaml"
@@ -75,15 +76,14 @@ def load_pin() -> tuple[str, str, list[str], dict[str, str]]:
 def fetch_release(version: str, channel: str) -> str:
     url = RELEASE_URL.format(version=version, channel=channel)
     try:
-        with urllib.request.urlopen(url, timeout=60) as resp:
-            return resp.read().decode("utf-8")
+        return fetch_http(url, timeout=60).decode("utf-8")
     except urllib.error.HTTPError as exc:
         raise SystemExit(
             f"no {channel}-install.yaml asset for Gateway API {version}: {exc} ({url})\n"
             f"Check that 'version' and 'channel' in {PIN_FILE} name a real release "
             "asset — a tag with no such channel returns 404 here."
         ) from exc
-    except urllib.error.URLError as exc:
+    except (urllib.error.URLError, DownloadOutage) as exc:
         raise SystemExit(
             f"could not reach the Gateway API release artifact: {exc} ({url})\n"
             "This is a network failure, not bundle drift — re-run the job."
