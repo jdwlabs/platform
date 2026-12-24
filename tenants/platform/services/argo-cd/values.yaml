@@ -10,6 +10,9 @@ global:
   # (controller, server, repo-server, applicationset, notifications, dex,
   # redis).
   revisionHistoryLimit: 0
+  # ArgoCD is what restores everything else after a node is lost, so it has to
+  # be able to evict tenant pods to get scheduled again.
+  priorityClassName: platform-critical
 
 configs:
   params:
