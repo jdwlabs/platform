@@ -1,0 +1,65 @@
+rule_files:
+  - rules/ai-sre-holmes-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # The outage shape: the Deployment metric stayed published and read 0.
+  - name: no available replica pages, then clears on recovery
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-holmes-holmes", pod="ksm-a"}'
+        values: '1x5 0x30 1x10'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: AiSreHolmesDown
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: AiSreHolmesDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              deployment: platform-holmes-holmes
+            exp_annotations:
+              summary: "Holmes, the alert investigator, is down"
+              description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+      - eval_time: 38m
+        alertname: AiSreHolmesDown
+        exp_alerts: []
+
+  - name: a rollout or a drain that returns inside 15m stays quiet
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-holmes-holmes", pod="ksm-a"}'
+        values: '1x5 0x12 1x20'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: AiSreHolmesDown
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: AiSreHolmesDown
+        exp_alerts: []
+
+  # One continuous outage across both arms: the metric vanishing part-way
+  # through must not restart the timer.
+  - name: an absent metric pages, including when it vanishes mid-outage
+    interval: 1m
+    input_series:
+      - series: 'kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-holmes-holmes", pod="ksm-a"}'
+        values: '0x8 stale'
+      - series: 'kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-litellm", pod="ksm-a"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: AiSreHolmesDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              deployment: platform-holmes-holmes
+            exp_annotations:
+              summary: "Holmes, the alert investigator, is down"
+              description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
