@@ -27,6 +27,29 @@
         "cluster"
       ],
       "groupName": null
+    },
+    {
+      "description": "Network, certificates, secrets and the public gateway: each gets its own pull request. A fault in any of them reaches every tenant, and in the weekly batch it could only be rolled back together with everything else.",
+      "matchPackageNames": [
+        "cilium",
+        "cert-manager",
+        "vault",
+        "external-secrets",
+        "vault-config-operator",
+        "ghcr.io/nginx/charts/nginx-gateway-fabric"
+      ],
+      "groupName": null
+    },
+    {
+      "description": "Updates that need work beyond the version bump, so they would hold up the weekly batch: kube-prometheus-stack needs its vendored CRDs regenerated, Grafana migrates its database, and Holmes changes the API its callers use.",
+      "matchPackageNames": ["kube-prometheus-stack", "grafana", "holmes"],
+      "groupName": null
+    },
+    {
+      "description": "The TrueNAS CSI sidecars move together, but outside the weekly batch: they restart the storage driver.",
+      "matchPackageNames": ["registry.k8s.io/sig-storage/**"],
+      "groupName": "truenas-csi sidecars",
+      "groupSlug": "truenas-csi-sidecars"
     }
   ],
   "customManagers": [
