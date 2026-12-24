@@ -230,7 +230,7 @@ spec:
         # 6.12 ext4 sets an internal emergency-read-only bit instead of the
         # superblock flag, so /proc/mounts keeps saying `rw` and
         # node_filesystem_readonly stays 0 throughout. If the check goes quiet,
-        # that fault does too.
+        # only the kernel-log alerts are left to notice that fault.
         #
         # They live here rather than beside the CronJob for the same reason
         # the rule above does: a rule shipped by the thing it watches
