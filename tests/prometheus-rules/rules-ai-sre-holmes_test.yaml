@@ -107,11 +107,18 @@ tests:
       - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-a"}'
         values: '0x200 stale'
       - series: 'ai_sre_relay_investigations_total{result="failed", pod="relay-b"}'
-        values: '_x200 3x100'
+        values: '_x200 3x19 4x19 5x60'
     alert_rule_test:
-      - eval_time: 232m
+      - eval_time: 255m
         alertname: AiSreHolmesInvestigationsFailing
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+            exp_annotations:
+              summary: "Alert investigations keep failing"
+              description: "5 investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
   - name: a restart during a failing spell still pages
     interval: 1m

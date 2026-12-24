@@ -21,7 +21,7 @@ tests:
               severity: warning
             exp_annotations:
               summary: "AI-SRE relay cannot write Jira tickets"
-              description: "2 alerts could not be filed or updated in Jira in the last 12h. They have no ticket. Check the relay log for \"jira upsert failed\", then the Jira token and project."
+              description: "2 alerts could not be filed or updated in Jira in the last 12h, so their tickets are missing or out of date. Check the relay log for \"jira upsert failed\", then the Jira token and project."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
       - eval_time: 620m
         alertname: AiSreRelayJiraWritesFailing
@@ -52,5 +52,5 @@ tests:
               severity: warning
             exp_annotations:
               summary: "AI-SRE relay cannot write Jira tickets"
-              description: "2 alerts could not be filed or updated in Jira in the last 12h. They have no ticket. Check the relay log for \"jira upsert failed\", then the Jira token and project."
+              description: "2 alerts could not be filed or updated in Jira in the last 12h, so their tickets are missing or out of date. Check the relay log for \"jira upsert failed\", then the Jira token and project."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
