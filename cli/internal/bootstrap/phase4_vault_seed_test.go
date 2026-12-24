@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -200,6 +201,23 @@ func TestStaticSeedSpecs_TruenasCSI(t *testing.T) {
 	}
 	if spec.Fields[0].EnvVar != "PLATFORMCTL_TRUENAS_CSI_API_KEY" {
 		t.Fatalf("env = %q", spec.Fields[0].EnvVar)
+	}
+}
+
+func TestStaticSeedSpecs_AnthropicSpend(t *testing.T) {
+	spec, ok := staticSeedSpecs["anthropic-spend"]
+	if !ok {
+		t.Fatal("anthropic-spend seed spec missing")
+	}
+	if spec.Path != "anthropic-spend" {
+		t.Fatalf("path = %q, want anthropic-spend", spec.Path)
+	}
+	want := []seedField{
+		{"admin-key", "PLATFORMCTL_ANTHROPIC_SPEND_ADMIN_KEY", true, true},
+		{"billing-cycle-day", "PLATFORMCTL_ANTHROPIC_SPEND_BILLING_CYCLE_DAY", false, true},
+	}
+	if !slices.Equal(spec.Fields, want) {
+		t.Fatalf("fields = %+v, want %+v", spec.Fields, want)
 	}
 }
 

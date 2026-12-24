@@ -130,6 +130,15 @@ var staticSeedSpecs = map[string]seedSpec{
 		{"openrouter_api_key", "PLATFORMCTL_LITELLM_OPENROUTER_API_KEY", true, true},
 		{"nvidia_api_key", "PLATFORMCTL_LITELLM_NVIDIA_API_KEY", true, true},
 	}},
+	// Reads the organization's cost report for anthropic-spend-exporter. Kept
+	// apart from litellm's anthropic_api_key, which can spend but not report.
+	// Optional because the cluster runs without it: a rebuild must not stop to
+	// ask for a key that only a budget dashboard needs. Seed each explicitly:
+	//   platformctl bootstrap seed anthropic-spend --field admin-key --from-file <path>
+	"anthropic-spend": {Path: "anthropic-spend", Fields: []seedField{
+		{"admin-key", "PLATFORMCTL_ANTHROPIC_SPEND_ADMIN_KEY", true, true},
+		{"billing-cycle-day", "PLATFORMCTL_ANTHROPIC_SPEND_BILLING_CYCLE_DAY", false, true},
+	}},
 	// Shared by the holmes and ai-sre-relay ExternalSecrets. litellm_key is
 	// optional: it is normally seeded alongside the litellm service, and merge
 	// semantics in Apply keep it intact when only the relay creds are seeded.

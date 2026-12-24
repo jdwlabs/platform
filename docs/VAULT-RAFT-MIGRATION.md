@@ -46,6 +46,7 @@ cluster:
 | `truenas-prometheus` | api_key |
 | `litellm` | master_key, anthropic/openrouter/nvidia api keys (optional-merge) |
 | `holmes` | litellm_key, discord_webhook_url, jira url/email/token, github_token, talosconfig |
+| `anthropic-spend` | admin-key, billing-cycle-day (both optional) |
 | per tenant | `<tenant>-github-app`, `<tenant>-ai-keys`, `<tenant>-discord-bot-token` |
 
 If the argocd-dex Google SSO change (adds google-client-id /
