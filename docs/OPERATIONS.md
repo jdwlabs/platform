@@ -432,6 +432,9 @@ an eviction, so it is not checked against the PDB, and the grace period still
 gives Postgres a clean checkpoint and shutdown, so no crash recovery is needed
 on the way back up.
 
+If the Minecraft server runs on that node, read its row in §9.2 before
+draining.
+
 ```bash
 # 0. See what will block before starting. drain-check reports these as
 #    `pdbAtZero` — it models placement, not eviction pacing, so a node can be
@@ -443,18 +446,27 @@ platformctl cluster drain-check
 #    clusters and on the Longhorn instance-managers, which are also PDB-bound.
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --force --timeout=360s
 
-# 2. Shut the stragglers down gracefully. The node stays cordoned from step 1,
-#    so they go Pending rather than rescheduling onto a node about to reboot.
-kubectl delete pod -n ai-sre platform-litellm-db-cluster-1 --grace-period=60
-kubectl delete pod -n database platform-postgresql-cluster-non-3 --grace-period=60
+# 2. List the database pods still on the node. They move between workers, so
+#    never reuse pod names from an earlier drain. An empty list means there is
+#    nothing to delete.
+kubectl get clusters.postgresql.cnpg.io -A \
+  -o custom-columns=NAMESPACE:.metadata.namespace,CLUSTER:.metadata.name,WANTED:.spec.instances,RUNNING:.status.instances
+kubectl get pods -A -l cnpg.io/podRole=instance \
+  --field-selector spec.nodeName=<node> -L cnpg.io/cluster
 
-# 3. Confirm they are gone before touching the host.
+# 3. Shut down gracefully each listed pod whose cluster shows 1 for both counts. The
+#    node stays cordoned from step 1, so it goes Pending rather than
+#    rescheduling onto a node about to reboot.
+kubectl delete pod -n <namespace> <pod> --grace-period=60
+
+# 4. Confirm they are gone before touching the host.
 kubectl get pods -A --field-selector spec.nodeName=<node> | grep -v Completed
 ```
 
 Multi-instance clusters need none of this: `platform-postgresql-cluster-prd`
 has replicas, so CNPG fails the primary over by itself and the drain evicts it
-without complaint.
+without complaint. If one of its pods is still listed in step 2, do not delete
+it; find out why it did not drain.
 
 After the host returns, `kubectl uncordon <node>`, then confirm each cluster
 reports `1/1 Running` again and that `platform-vault-*` still has quorum.
