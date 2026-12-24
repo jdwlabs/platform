@@ -1,0 +1,22 @@
+# Scraped for one series: how many kernel lines each node's collector has taken
+# in. The Loki rules on that stream cannot tell a quiet cluster from one that
+# sends nothing, and only this side knows which node a collector sits on.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: alloy-logs-kernel
+  namespace: monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-logs
+  podMetricsEndpoints:
+    - port: http-metrics
+      interval: 60s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+      metricRelabelings:
+        - sourceLabels: [__name__, component_id]
+          regex: otelcol_exporter_loki_entries_processed;otelcol\.exporter\.loki\.talos_kernel
+          action: keep

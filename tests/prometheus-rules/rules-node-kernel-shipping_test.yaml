@@ -1,0 +1,116 @@
+rule_files:
+  - rules/node-kernel-shipping-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: stays inactive while no node has ever sent a line
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="w1"}'
+        values: '1x4400'
+      - series: 'kube_node_info{node="w2"}'
+        values: '1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w1", pod="a"}'
+        values: '0x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w2", pod="b"}'
+        values: '0x4400'
+    alert_rule_test:
+      - eval_time: 2000m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+      - eval_time: 4000m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+
+  - name: after a day to roll out, names each node that sends nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="w1"}'
+        values: '1x4400'
+      - series: 'kube_node_info{node="w2"}'
+        values: '1x4400'
+      - series: 'kube_node_info{node="w3"}'
+        values: '1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w1", pod="a"}'
+        values: '0x99 1+1x4300'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w2", pod="b"}'
+        values: '0x4400'
+    alert_rule_test:
+      - eval_time: 200m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+      - eval_time: 1500m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+      - eval_time: 1600m
+        alertname: NodeKernelLogsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              node: w2
+            exp_annotations:
+              summary: "No kernel logs from node w2"
+              description: "w2 has sent no kernel line to its log collector in 24h, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+          - exp_labels:
+              severity: warning
+              node: w3
+            exp_annotations:
+              summary: "No kernel logs from node w3"
+              description: "w3 has sent no kernel line to its log collector in 24h, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - name: a node that stops sending is named a day later
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="w1"}'
+        values: '1x4400'
+      - series: 'kube_node_info{node="w2"}'
+        values: '1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w1", pod="a"}'
+        values: '0+1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w2", pod="b"}'
+        values: '0+1x1999 2000x2400'
+    alert_rule_test:
+      - eval_time: 3000m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+      - eval_time: 3500m
+        alertname: NodeKernelLogsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              node: w2
+            exp_annotations:
+              summary: "No kernel logs from node w2"
+              description: "w2 has sent no kernel line to its log collector in 24h, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - name: a restarted collector whose lines all arrived before its first scrape counts
+    interval: 1m
+    input_series:
+      - series: 'kube_node_info{node="w1"}'
+        values: '1x4400'
+      - series: 'kube_node_info{node="w2"}'
+        values: '1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w1", pod="a"}'
+        values: '0+1x4400'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w2", pod="b"}'
+        values: '0+1x500 stale'
+      - series: 'otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel", node="w2", pod="c"}'
+        values: '_x2000 500x2400'
+    alert_rule_test:
+      - eval_time: 3000m
+        alertname: NodeKernelLogsMissing
+        exp_alerts: []
+      - eval_time: 3600m
+        alertname: NodeKernelLogsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              node: w2
+            exp_annotations:
+              summary: "No kernel logs from node w2"
+              description: "w2 has sent no kernel line to its log collector in 24h, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
