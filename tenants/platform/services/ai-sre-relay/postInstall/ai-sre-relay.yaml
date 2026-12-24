@@ -24,6 +24,9 @@ spec:
     metadata:
       labels: {app: ai-sre-relay}
     spec:
+      # Alert investigation is most needed when a node is lost and there is no
+      # spare room, so it may evict tenant pods.
+      priorityClassName: platform-critical
       securityContext:
         runAsNonRoot: true
         seccompProfile: {type: RuntimeDefault}
