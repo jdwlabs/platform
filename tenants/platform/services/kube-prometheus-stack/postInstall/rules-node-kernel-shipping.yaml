@@ -19,8 +19,8 @@ spec:
         # The last clause keeps the rule inactive until some node has sent a
         # line more than a day ago. Nodes are configured by hand, one at a
         # time, so before that every node would fire. The day is what a rollout
-        # gets to finish. It disarms again only after 14 days with no line from
-        # any node.
+        # gets to finish. It disarms again only 14 days after the last collector
+        # that has counted a line is gone.
         - alert: NodeKernelLogsMissing
           expr: |
             max by (node) (kube_node_info)

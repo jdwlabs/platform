@@ -733,8 +733,8 @@ filter on those with `| priority="crit"` rather than expecting stream labels.
 line for 24h. It counts lines at the `alloy-logs` listener, so it does not
 prove they reached Loki. It stays inactive until some node has sent a line more
 than a day ago, so it starts by itself with the rollout: a day after the first
-node, it names every node still unconfigured. It goes inactive again if no node
-sends anything for 14 days.
+node, it names every node still unconfigured. It goes inactive again 14 days after the last
+collector that has counted a line is gone.
 
 When it fires, or when `{job="integrations/talos/kernel"}` is empty, check in
 order: the node's `talosctl -n <node-ip> get kmsglogconfig -o yaml`, then the
