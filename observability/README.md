@@ -15,6 +15,9 @@ for the full design, rationale, and migration path.
 > ConfigMaps to pick up; removing it is a separate cleanup so that this change
 > stays reversible.
 
+The metrics and settings behind the Namespace Cost dashboard are described in
+[docs/observability/COST-METERING.md](../docs/observability/COST-METERING.md).
+
 ## Layout
 
 ```
