@@ -89,6 +89,9 @@ collector-stop and cluster-outage cases.
 | Build outbound collector | Map approved signals to external pushes; redact public payload; ≤60 s heartbeat; explicit no-data handling. | Pushes work over 443; failures degrade page; stopped collector degrades page; public render contains no internal names/IPs/admin tools. | R3 (secrets, production) |
 | Incident/maintenance runbook | Severity/update cadence, announcement templates, 16:40 UTC duration/grace, ack/override, editor workflow, status-host-down procedure. | Dry run covers restart, world loss, app outage, collector outage; owner approves public wording. | R1 docs; deploy config R3 |
 
+Operational procedure and paper dry-run steps: [Status Page Incident and
+Maintenance Runbook](STATUS-PAGE-RUNBOOK.md).
+
 Existing dependency: admin UIs remain internet-exposed until the Tailscale-only
 plan lands; the public page must never link them.
 
