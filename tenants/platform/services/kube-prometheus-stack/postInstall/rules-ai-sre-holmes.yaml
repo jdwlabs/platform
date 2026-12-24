@@ -1,0 +1,32 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ai-sre-holmes-rules
+  namespace: monitoring
+spec:
+  groups:
+    # Every warning goes to the relay alone, and the relay can do nothing with
+    # it without Holmes. The chart's own deployment alerts are warnings, so an
+    # outage of the investigator is otherwise reported only to the path it has
+    # broken. Critical is what reaches Discord independently of both.
+    - name: ai-sre-holmes
+      rules:
+        # 15m clears a rollout or a drain, where a replacement pod is ready in
+        # a few minutes.
+        #
+        # The max() drops the labels of whichever kube-state-metrics pod is
+        # reporting, so the `for` timer survives that pod being replaced and
+        # carries over between the two arms.
+        - alert: AiSreHolmesDown
+          expr: |
+            max by (namespace, deployment) (
+              kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-holmes-holmes"}
+            ) < 1
+            or absent(kube_deployment_status_replicas_available{namespace="ai-sre", deployment="platform-holmes-holmes"})
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Holmes, the alert investigator, is down"
+            description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
