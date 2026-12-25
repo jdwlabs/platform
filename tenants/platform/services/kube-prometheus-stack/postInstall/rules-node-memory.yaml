@@ -1,0 +1,30 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: node-memory-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: node-memory
+      rules:
+        # A node short of page cache keeps evicting its running programs and
+        # reading them back from disk. It looks healthy until the next burst of
+        # load stalls it, and MemAvailable does not move, so the memory alerts
+        # stay quiet.
+        #
+        # Healthy nodes stay under 30 faults/s on a 15m rate; a thrashing one
+        # sat above 200 for hours. Image pulls and large restarts pass 500 but
+        # were over within 30m, which is what `for:` waits out.
+        - alert: NodePageCacheThrashing
+          expr: |
+            rate(node_vmstat_pgmajfault{job="node-exporter"}[15m])
+            * on (instance) group_left (nodename)
+            max by (instance, nodename) (node_uname_info{job="node-exporter"})
+            > 50
+          for: 45m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.nodename }} keeps re-reading its programs from disk"
+            description: "{{ $labels.nodename }} has had {{ $value | printf \"%.0f\" }} major page faults per second for 45m. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
