@@ -77,7 +77,7 @@ def env_of(container: dict) -> dict:
 
 
 class BackupExpiryTest(unittest.TestCase):
-    def expire(self, prefix, existing, fail="", new_size=None, unlisted=(), copies=0):
+    def expire(self, prefix, existing, fail="", new_size=None, unlisted=(), copies=0, new_hours=0):
         """existing is {hours old: size}, None for a good dump; unlisted names
         the hours Drive leaves out of its listing. Returns (hours still there,
         output)."""
@@ -113,7 +113,7 @@ class BackupExpiryTest(unittest.TestCase):
                 strangers.append(folder / f"{prefix}-manual-{n}.sql.gz")
                 with strangers[-1].open("wb") as f:
                     f.truncate(floor)
-            new = dump(root / "backup", prefix, 0, floor if new_size is None else new_size)
+            new = dump(root / "backup", prefix, new_hours, floor if new_size is None else new_size)
 
             env = dict(
                 os.environ,
@@ -121,7 +121,7 @@ class BackupExpiryTest(unittest.TestCase):
                 PATH=f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 STUB_REMOTE=str(root / "remote"),
                 STUB_FAIL=paths[fail].name if fail in paths else fail,
-                STUB_UNLISTED=" ".join(new.name if h == 0 else paths[h].name for h in unlisted),
+                STUB_UNLISTED=" ".join(new.name if h == new_hours else paths[h].name for h in unlisted),
             )
             env["RCLONE_CONFIG"] = str(root / "tmp/rclone.conf")
             script = upload["command"][-1]
@@ -188,6 +188,30 @@ class BackupExpiryTest(unittest.TestCase):
         for prefix in JOBS:
             kept, _ = self.expire(prefix, {h: None for h in range(240, 300, 6)}, copies=4)
             self.assertEqual(kept, [240, 246, 252])
+
+    def test_this_runs_dump_survives_whatever_its_stamp(self):
+        for prefix in JOBS:
+            # Older than the cutoff and than four good dumps, so only its being
+            # this run's own keeps it. Then the same, too small to be counted.
+            for size in (None, 10):
+                existing = {h: None for h in range(6, 174, 6)}
+                kept, output = self.expire(prefix, existing, new_hours=500, new_size=size)
+                self.assertEqual(kept, list(range(6, 72, 6)))
+                self.assertNotIn("WARN", output)
+
+    def test_future_dumps_take_no_slot_and_are_not_deleted(self):
+        for prefix in JOBS:
+            ahead = [-400, -300, -200, -2]
+            kept, output = self.expire(prefix, {h: None for h in ahead + list(range(240, 300, 6))})
+            self.assertEqual(kept, ahead + [240, 246, 252])
+            self.assertEqual(output.count("is stamped in the future"), len(ahead))
+
+    def test_only_future_good_dumps_deletes_nothing(self):
+        for prefix in JOBS:
+            existing = {-200: None, -100: None, 100: 10, 200: 10}
+            kept, output = self.expire(prefix, existing, new_size=10)
+            self.assertEqual(kept, list(existing))
+            self.assertIn("WARN: backup expiry failed", output)
 
     def test_one_failed_delete_does_not_stop_the_rest(self):
         for prefix in JOBS:
