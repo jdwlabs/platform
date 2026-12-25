@@ -230,16 +230,28 @@ data:
             try:
                 if kwargs.get(ATTEMPT_LOGGED):
                     return
-                metadata = (kwargs.get("litellm_params") or {}).get("metadata") or {}
-                model_group = metadata.get("model_group")
+                params = kwargs.get("litellm_params") or {}
+                # The router writes the route name under "metadata" for chat
+                # completions and only under "litellm_metadata" for
+                # /v1/messages. In that order, because a chat caller can send a
+                # "litellm_metadata" of its own.
+                model_group = (params.get("metadata") or {}).get("model_group")
                 if model_group is None:
-                    # Rejected before routing, such as an unknown model name,
-                    # so no provider was called.
+                    model_group = (params.get("litellm_metadata") or {}).get("model_group")
+                if model_group is None:
+                    # Refused before routing, such as an unknown model name. One
+                    # carrying its own model_group does print, with status 400.
                     return
                 if not (isinstance(model_group, str) and SAFE_MODEL_GROUP.fullmatch(model_group)):
                     model_group = "invalid"
                 kwargs[ATTEMPT_LOGGED] = True
-                status = getattr(kwargs.get("exception"), "status_code", None)
+                exception = kwargs.get("exception")
+                # A primary cooling down was not called, and the name here is
+                # already the fallback's. Matched by class name so that a LiteLLM
+                # upgrade that moves it cannot stop the gateway from starting.
+                if type(exception).__name__ == "RouterRateLimitError":
+                    return
+                status = getattr(exception, "status_code", None)
                 status = int(status) if isinstance(status, int) and 100 <= status <= 599 else "none"
                 print(f"litellm_attempt_failed status={status} model_group={model_group}", flush=True)
             except Exception:
