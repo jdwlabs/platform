@@ -95,6 +95,15 @@ func (e *rpcError) Error() string {
 // the shared democratic-csi key is what invalidated it in ADR-0025.
 var ErrAPIKeyRejected = errors.New("TrueNAS rejected the API key")
 
+// ErrNotAuthenticated is returned for a call on a session the middleware no
+// longer honours, which TrueNAS does to every session after 30 days while
+// leaving the socket open.
+var ErrNotAuthenticated = errors.New("TrueNAS session is not authenticated")
+
+// ErrConnectionLost is returned when the socket itself failed. A WebSocket
+// that has failed one read or write never works again.
+var ErrConnectionLost = errors.New("TrueNAS connection lost")
+
 // Dial opens the middleware connection and authenticates with the API key.
 // The key is never stored on the returned client and never appears in an error
 // string: an authentication failure reports the rejection, not the credential.
@@ -155,7 +164,7 @@ func (c *WSClient) Call(ctx context.Context, method string, params []any, out an
 		return fmt.Errorf("set write deadline for %s: %w", method, err)
 	}
 	if err := c.conn.WriteJSON(rpcRequest{JSONRPC: "2.0", ID: id, Method: method, Params: params}); err != nil {
-		return fmt.Errorf("send %s: %w", method, err)
+		return fmt.Errorf("send %s: %w: %w", method, ErrConnectionLost, err)
 	}
 
 	for {
@@ -167,7 +176,7 @@ func (c *WSClient) Call(ctx context.Context, method string, params []any, out an
 		}
 		var resp rpcResponse
 		if err := c.conn.ReadJSON(&resp); err != nil {
-			return fmt.Errorf("read response to %s: %w", method, err)
+			return fmt.Errorf("read response to %s: %w: %w", method, ErrConnectionLost, err)
 		}
 		// A message with no id is a notification, and one with a different id
 		// belongs to a call that already timed out. Neither answers this call.
@@ -175,6 +184,9 @@ func (c *WSClient) Call(ctx context.Context, method string, params []any, out an
 			continue
 		}
 		if resp.Error != nil {
+			if isNotAuthenticated(resp.Error) {
+				return fmt.Errorf("%s: %w: %w", method, ErrNotAuthenticated, resp.Error)
+			}
 			return fmt.Errorf("%s: %w", method, resp.Error)
 		}
 		if out == nil {
@@ -196,6 +208,13 @@ const (
 	rpcMethodNotFound = -32601
 	rpcInvalidParams  = -32602
 )
+
+func isNotAuthenticated(e *rpcError) bool {
+	var data struct {
+		Errname string `json:"errname"`
+	}
+	return json.Unmarshal(e.Data, &data) == nil && data.Errname == "ENOTAUTHENTICATED"
+}
 
 // isCredentialRejection reports whether an error from the login call means the
 // key itself was refused.
