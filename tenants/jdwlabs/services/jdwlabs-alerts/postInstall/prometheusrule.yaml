@@ -27,3 +27,43 @@ spec:
             summary: "jdwlabs namespace {{ $labels.namespace }} quota for {{ $labels.resource }} above 85%"
             description: "{{ $labels.resource }} usage is {{ $value | humanizePercentage }} of the ResourceQuota in {{ $labels.namespace }}."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+    - name: jdwlabs-sign-in
+      rules:
+        - alert: JdwlabsSignInRefusalsHigh
+          # Counted across every pod and both backends serving this path, so
+          # spreading guesses between them does not stay under the threshold.
+          # Non-production is left out: the promotion gate refuses its own
+          # sign-ins on purpose.
+          #
+          # increase() cannot see a series' first value, and these series do not
+          # exist until a pod's first refusal, so a burst against a new pod
+          # would read as zero. A series with no sample just before the window
+          # therefore counts in full. The cost: after a scrape gap over 10m, an
+          # old counter can be counted in full for as long as the gap lasted.
+          #
+          # An hour-long window, not minutes: a burst crosses the count just as
+          # fast, and slow guessing still adds up.
+          #
+          # info, so it goes to the chat channel only and not to the AI
+          # investigator, which reads service logs that name who signed in.
+          expr: |
+            sum by (namespace) (
+              (
+                increase(http_server_requests_seconds_count{namespace="jdwlabs-prd", method="POST", uri="/auth/authenticate", status=~"401|429"}[1h])
+                and
+                last_over_time(http_server_requests_seconds_count{namespace="jdwlabs-prd", method="POST", uri="/auth/authenticate", status=~"401|429"}[10m] offset 1h)
+              )
+              or
+              (
+                max_over_time(http_server_requests_seconds_count{namespace="jdwlabs-prd", method="POST", uri="/auth/authenticate", status=~"401|429"}[1h])
+                unless
+                last_over_time(http_server_requests_seconds_count{namespace="jdwlabs-prd", method="POST", uri="/auth/authenticate", status=~"401|429"}[10m] offset 1h)
+              )
+            ) > 20
+          labels:
+            severity: info
+            tenant: jdwlabs
+          annotations:
+            summary: 'About {{ printf "%.0f" $value }} refused sign-ins in production in the last hour'
+            description: "Someone may be guessing passwords. First check whether it is still climbing and whether sign-ins are succeeding too: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"

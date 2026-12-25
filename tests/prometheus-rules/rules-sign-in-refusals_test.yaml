@@ -1,0 +1,160 @@
+rule_files:
+  - rules/jdwlabs-tenant-alerts.yaml
+
+evaluation_interval: 1m
+
+# `_` is a minute with no series, which is what a pod looks like before its
+# first refusal: the counter is created already non-zero.
+tests:
+  - name: a burst against Java fires, then resolves
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '1x90 9+8x4 41x90'
+    alert_rule_test:
+      - eval_time: 92m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 95m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts:
+          - exp_labels: &labels
+              namespace: jdwlabs-prd
+              severity: info
+              tenant: jdwlabs
+            exp_annotations:
+              summary: "About 41 refused sign-ins in production in the last hour"
+              description: &description "Someone may be guessing passwords. First check whether it is still climbing and whether sign-ins are succeeding too: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+              runbook_url: &runbook "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+      - eval_time: 170m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  - name: a burst that is already in a new pod's first sample fires, then resolves
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-new", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x90 200x90'
+    alert_rule_test:
+      - eval_time: 89m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 91m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts:
+          - exp_labels: *labels
+            exp_annotations:
+              summary: "About 200 refused sign-ins in production in the last hour"
+              description: *description
+              runbook_url: *runbook
+      - eval_time: 160m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  - name: a burst against the Go service alone fires
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-identity-service-prd", pod="identity-a", method="POST", uri="/auth/authenticate", status="401", outcome="CLIENT_ERROR"}'
+        values: '_x90 30x10'
+    alert_rule_test:
+      - eval_time: 92m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts:
+          - exp_labels: *labels
+            exp_annotations:
+              summary: "About 30 refused sign-ins in production in the last hour"
+              description: *description
+              runbook_url: *runbook
+
+  # No single series is over the threshold, so only the sum can fire, and 429
+  # has to count for it to get there.
+  - name: several pods, both backends and limiter refusals add up to one alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x90 8x10'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="429"}'
+        values: '_x90 7x10'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-b", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x90 8x10'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-identity-service-prd", pod="identity-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x90 9x10'
+    alert_rule_test:
+      - eval_time: 92m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts:
+          - exp_labels: *labels
+            exp_annotations:
+              summary: "About 32 refused sign-ins in production in the last hour"
+              description: *description
+              runbook_url: *runbook
+
+  - name: a slow guessing run of one try every two minutes fires
+    interval: 2m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '1x45 2+1x60'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts:
+          - exp_labels: *labels
+            exp_annotations:
+              summary: "About 30 refused sign-ins in production in the last hour"
+              description: *description
+              runbook_url: *runbook
+
+  - name: a person mistyping their password stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x30 1+1x9 10x90'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  - name: non-production refusals, sign-ins that work and other routes stay quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-non", job="jdwlabs-usersrole-non", pod="usersrole-n", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '_x90 500+100x20'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="200"}'
+        values: '0+100x120'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="GET", uri="/api/users", status="401"}'
+        values: '_x90 500+100x20'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  # The counter starts high and old, so neither its standing value nor the drop
+  # back to zero is a burst.
+  - name: a long-lived counter and its reset stay quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '500x90 0 2x60'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 95m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  - name: no sign-in series at all stays quiet
+    interval: 1m
+    input_series:
+      - series: 'up{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd"}'
+        values: '1x120'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
