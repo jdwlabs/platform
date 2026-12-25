@@ -70,11 +70,17 @@ func (s *Session) Call(ctx context.Context, method string, params []any, out any
 	if s.conn == nil {
 		return fmt.Errorf("%s: %w", method, errNoSession)
 	}
+	// The WebSocket library panics after repeated reads of a failed socket, and
+	// a crash restarts the process, which dials with no gap and forgets a
+	// rejection.
+	if !s.lostAt.IsZero() {
+		return fmt.Errorf("%s: %w", method, truenas.ErrConnectionLost)
+	}
 	err := s.conn.Call(ctx, method, params, out)
 	switch {
 	case errors.Is(err, truenas.ErrNotAuthenticated):
 		s.expired = true
-	case errors.Is(err, truenas.ErrConnectionLost) && s.lostAt.IsZero():
+	case errors.Is(err, truenas.ErrConnectionLost):
 		s.lostAt = s.now()
 	}
 	return err

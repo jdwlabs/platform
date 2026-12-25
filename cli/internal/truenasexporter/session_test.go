@@ -3,6 +3,7 @@ package truenasexporter
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/jdwlabs/platform/internal/truenas"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	dto "github.com/prometheus/client_model/go"
 )
 
@@ -24,6 +26,7 @@ type fakeNAS struct {
 	mu        sync.Mutex
 	down      bool
 	rejectKey bool
+	hang      bool
 	dials     int
 	logins    int
 	open      map[*websocket.Conn]bool // value: session still authenticated
@@ -69,6 +72,10 @@ func (n *fakeNAS) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		resp := map[string]any{"jsonrpc": "2.0", "id": req.ID}
 		n.mu.Lock()
+		if n.hang {
+			n.mu.Unlock()
+			continue
+		}
 		switch {
 		case req.Method == "auth.login_with_api_key":
 			n.logins++
@@ -322,6 +329,38 @@ func TestSession_LostConnectionWaitsForTheNASToSettle(t *testing.T) {
 	assertCounts(t, n, 2, 2)
 	if err := call(s); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A call that times out leaves the socket open for writes and failed for reads,
+// and the WebSocket library panics on the 1000th read of a failed socket.
+func TestSession_HungNASNeverReadsTheDeadSocketAgain(t *testing.T) {
+	n := newFakeNAS(t)
+	s, _ := newTestSession(t, n)
+	s.Maintain(context.Background())
+
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(s, s.Gate(New(s, nil)))
+	metrics := promhttp.HandlerFor(reg, promhttp.HandlerOpts{})
+
+	n.set(func() { n.hang = true })
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if err := s.Call(ctx, "pool.query", nil, nil); !errors.Is(err, truenas.ErrConnectionLost) {
+		t.Fatalf("call to a hung NAS: %v", err)
+	}
+
+	for range 1500 {
+		if err := call(s); !errors.Is(err, truenas.ErrConnectionLost) {
+			t.Fatalf("call on a dead socket: %v", err)
+		}
+	}
+	for range 300 {
+		rec := httptest.NewRecorder()
+		metrics.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("/metrics returned %d: %s", rec.Code, rec.Body)
+		}
 	}
 }
 
