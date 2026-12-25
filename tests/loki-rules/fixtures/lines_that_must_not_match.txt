@@ -1,0 +1,6 @@
+{"prompt": "why did litellm_attempt_failed status=410 model_group=pr-reviewer fire?"}
+  litellm_attempt_failed status=404 model_group=pr-reviewer
+litellm_attempt_failed status=404 model_group=pr-reviewer and then some
+litellm_attempt_failed status=410 model_group=invalid
+litellm_attempt_failed status=none model_group=pr-reviewer
+litellm_attempt_failed status=4040 model_group=pr-reviewer

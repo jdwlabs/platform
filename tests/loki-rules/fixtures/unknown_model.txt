@@ -1,0 +1,3 @@
+    raise ProxyModelNotFoundError(
+litellm.proxy.route_llm_request.ProxyModelNotFoundError: 400: {'error': '/chat/completions: Invalid model name passed in model=no-such-model. Call `/v1/models` to view available models for your key.'}
+INFO:     127.0.0.1 - "POST /v1/chat/completions HTTP/1.1" 400 Bad Request

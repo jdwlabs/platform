@@ -1,8 +1,11 @@
 # LiteLLM exports no metrics here, so its logs are the only sign that a provider
-# has dropped a model. A dead primary stays silent while a fallback answers. The
-# 410 notice can also fire for a dead middle fallback while requests still
-# succeed. Info, because that goes straight to Discord. A warning would go to
-# the AI-SRE relay, which depends on these same models.
+# has dropped a model. LiteLLM itself logs nothing about a dead primary that a
+# fallback rescues; the gateway's own callback prints a line for that
+# (../../litellm/postInstall/custom-callbacks-configmap.yaml). LiteLLM does log a
+# dead fallback, and a request that failed on every model. Each dead model should
+# raise one notice, so the callback's notice stands down wherever LiteLLM's own
+# lines already name the route. Info, because that goes straight to Discord. A
+# warning would go to the AI-SRE relay, which depends on these same models.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -21,7 +24,12 @@ data:
           # and resolve on every call.
           - alert: LiteLLMModelRetired
             expr: |
-              sum by (model) (count_over_time({namespace="ai-sre", container="litellm"} |= "Error code: 410" | regexp "The model '(?P<model>[A-Za-z0-9][A-Za-z0-9._:/-]*)' has reached its end of life" | model != "" [24h])) > 0
+              sum by (model) (count_over_time(
+                {namespace="ai-sre", container="litellm"}
+                |= "Error code: 410"
+                | regexp "The model '(?P<model>[A-Za-z0-9][A-Za-z0-9._:/-]*)' has reached its end of life"
+                | model != ""
+              [24h]))
             labels:
               severity: info
             annotations:
@@ -30,14 +38,62 @@ data:
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
           # NVIDIA also drops a model with a 404 that names an internal id, not
           # the model, and may keep it in its public list. LiteLLM's own route
-          # name is the only usable label. Other providers word a 404 without the
-          # text "Error code: 404", so this does not match them.
+          # name is the only usable label. It names a failed request's route as
+          # "Received Model Group" and a failed fallback as "original
+          # model_group", the latter followed by a full stop that is not part of
+          # the name. Other providers word a 404 without the text "Error code:
+          # 404", so this does not match them.
           - alert: LiteLLMModelNotFound
             expr: |
-              sum by (model_group) (count_over_time({namespace="ai-sre", container="litellm"} |= "NotFoundError" |= "Error code: 404" | regexp "Received Model Group=(?P<model_group>[A-Za-z0-9][A-Za-z0-9._-]*)" | model_group != "" [24h])) > 0
+              sum by (model_group) (count_over_time(
+                {namespace="ai-sre", container="litellm"}
+                |= "NotFoundError"
+                |= "Error code: 404"
+                | regexp "(?:Received Model Group=|for original model_group=)(?P<model_group>[A-Za-z0-9](?:[A-Za-z0-9._:/-]*[A-Za-z0-9_-])?)"
+                | model_group != ""
+              [24h]))
             labels:
               severity: info
             annotations:
               summary: "AI route {{ $labels.model_group }} points at a model its provider cannot find"
-              description: "The provider answered HTTP 404 for {{ $labels.model_group }} in the last 24h ({{ $value }} log lines). A request failed on every model of that route. Send the model a test request; if it still fails, replace it in tenants/platform/services/litellm/values.yaml."
+              description: "The provider answered HTTP 404 for {{ $labels.model_group }} in the last 24h ({{ $value }} log lines). A call to it failed. Send the model a test request; if it still fails, replace it in tenants/platform/services/litellm/values.yaml."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+          # The callback prints only a request's first failed attempt, which is
+          # the route's primary. The two "unless" branches are the lines behind
+          # the notices above, so a route they already name is not named twice.
+          # Providers whose errors those notices cannot read are still reported
+          # here. A request for a model the gateway does not have is refused
+          # before routing and prints no line.
+          - alert: LiteLLMPrimaryModelGone
+            expr: |
+              (
+                sum by (model_group) (count_over_time(
+                  {namespace="ai-sre", container="litellm"}
+                  |= "litellm_attempt_failed"
+                  | regexp "^litellm_attempt_failed status=(?:404|410) model_group=(?P<model_group>[A-Za-z0-9](?:[A-Za-z0-9._:/-]*[A-Za-z0-9_-])?)$"
+                  | model_group != ""
+                  | model_group != "invalid"
+                [24h]))
+                unless on (model_group)
+                sum by (model_group) (count_over_time(
+                  {namespace="ai-sre", container="litellm"}
+                  |= "NotFoundError"
+                  |= "Error code: 404"
+                  | regexp "(?:Received Model Group=|for original model_group=)(?P<model_group>[A-Za-z0-9](?:[A-Za-z0-9._:/-]*[A-Za-z0-9_-])?)"
+                  | model_group != ""
+                [24h]))
+                unless on (model_group)
+                sum by (model_group) (count_over_time(
+                  {namespace="ai-sre", container="litellm"}
+                  |= "Error code: 410"
+                  |= "has reached its end of life"
+                  | regexp "(?:Received Model Group=|for original model_group=)(?P<model_group>[A-Za-z0-9](?:[A-Za-z0-9._:/-]*[A-Za-z0-9_-])?)"
+                  | model_group != ""
+                [24h]))
+              ) > 0
+            labels:
+              severity: info
+            annotations:
+              summary: "AI route {{ $labels.model_group }} has a primary model its provider no longer serves"
+              description: "The first model tried for {{ $labels.model_group }} answered HTTP 404 or 410 in the last 24h ({{ $value }} log lines). Fallbacks may be hiding it. Send the model a test request; if it still fails, replace it in tenants/platform/services/litellm/values.yaml."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
