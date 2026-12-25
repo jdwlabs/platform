@@ -4,6 +4,11 @@
 # ReplicaSets around too.
 revisionHistoryLimit: 0
 
+# LiteLLM 1.92.0 by digest: main-latest moves, and a restart on a node that has
+# not cached the old build would otherwise change the version unannounced.
+image:
+  tag: "main-latest@sha256:23d1d1f0e76c4bbd8a8a767ce6c4495a19367d87ad80950f9f931dddbb5ad8d7"
+
 # Use the CNPG-managed litellm-db cluster instead of the chart's bundled Postgres.
 # CNPG generates secret platform-litellm-db-cluster-app with keys username/password/host/uri.
 db:
@@ -148,7 +153,7 @@ proxy_config:
     # The deployed LiteLLM build's get_instance_fn (litellm/proxy/types_utils/
     # utils.py) requires this module to be a literal file next to config.yaml
     # -- confirmed live, it raises ImportError with no PYTHONPATH fallback in
-    # this build (main-latest floats; an earlier attempt assumed a fallback
+    # this build (an earlier attempt assumed a fallback
     # that a different point-in-time build of this same tag apparently has).
     # extraConfigMapProjection below lands custom_callbacks.py in this exact
     # directory via a projected volume, not a second mount racing this one.
