@@ -1,0 +1,169 @@
+# Unit tests for the session archive alerts. Samples are 5m apart, so 12 are an
+# hour and 432 are the 36h window.
+rule_files:
+  - rules/session-archive-rules.yaml
+evaluation_interval: 5m
+tests:
+  - interval: 5m
+    name: nightly snapshots from both machines stay silent
+    input_series:
+      - series: 'up{job="session-archive"}'
+        values: '1+0x1000'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="snapshots",user="devbox"}'
+        values: '1+0x287 2+0x287 3+0x424'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox2",type="snapshots",user="devbox2"}'
+        values: '4+0x287 5+0x287 6+0x424'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts: []
+      - eval_time: 83h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts: []
+      - eval_time: 83h
+        alertname: SessionArchiveServerDown
+        exp_alerts: []
+
+  # devbox's last write is at 24h. Data and index blobs keep arriving, which
+  # must not count: an interrupted run writes those and never a snapshot.
+  - interval: 5m
+    name: one machine that stops is named and the other is not
+    input_series:
+      - series: 'up{job="session-archive"}'
+        values: '1+0x1000'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="snapshots",user="devbox"}'
+        values: '1+0x287 2+0x712'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="data",user="devbox"}'
+        values: '1+1x1000'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox2",type="snapshots",user="devbox2"}'
+        values: '1+0x287 2+0x287 3+0x424'
+    alert_rule_test:
+      - eval_time: 60h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts: []
+      - eval_time: 62h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: devbox
+            exp_annotations:
+              summary: "devbox has not backed up its AI sessions for 36h"
+              description: >-
+                The archive server recorded no new snapshot from devbox. Run `session-archive status` on that
+                machine. If SessionArchiveServerDown fires too, fix that first: backups cannot be seen while it does.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  # A restart every day before the run: the counter is only ever 1 or absent,
+  # so increase() never sees a change.
+  - interval: 5m
+    name: daily server restarts with nightly runs stay silent
+    input_series:
+      - series: 'up{job="session-archive"}'
+        values: '1+0x1200'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="snapshots",user="devbox"}'
+        values: '_x100 1+0x187 stale _x99 1+0x187 stale _x99 1+0x187 stale _x99 1+0x187'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox2",type="snapshots",user="devbox2"}'
+        values: '_x100 1+0x187 stale _x99 1+0x187 stale _x99 1+0x187 stale _x99 1+0x187'
+    promql_expr_test:
+      - expr: count(increase(rest_server_blob_write_total{type="snapshots"}[36h]) > 0) or vector(0)
+        eval_time: 80h
+        exp_samples:
+          - labels: '{}'
+            value: 0
+    alert_rule_test:
+      - eval_time: 55h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts: []
+      - eval_time: 80h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts: []
+
+  # The series vanish and return with one failed scrape. That is not a write,
+  # so it must not hide two machines that stopped long ago.
+  - interval: 5m
+    name: a failed scrape does not count as a snapshot
+    input_series:
+      - series: 'up{job="session-archive"}'
+        values: '1+0x599 0+0x2 1+0x400'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="snapshots",user="devbox"}'
+        values: '7+0x599 stale _x2 7+0x400'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox2",type="snapshots",user="devbox2"}'
+        values: '7+0x599 stale _x2 7+0x400'
+    promql_expr_test:
+      - expr: count(repo:session_archive_snapshots_written:36h) or vector(0)
+        eval_time: 60h
+        exp_samples:
+          - labels: '{}'
+            value: 0
+
+  - interval: 5m
+    name: a write during a scrape gap still counts
+    input_series:
+      - series: 'up{job="session-archive"}'
+        values: '1+0x599 0+0x2 1+0x400'
+      - series: 'rest_server_blob_write_total{job="session-archive",repo="devbox",type="snapshots",user="devbox"}'
+        values: '7+0x599 stale _x2 8+0x400'
+    promql_expr_test:
+      - expr: repo:session_archive_snapshots_written:36h
+        eval_time: 60h
+        exp_samples:
+          - labels: 'repo:session_archive_snapshots_written:36h{repo="devbox"}'
+            value: 1
+
+  - interval: 5m
+    name: an unreachable server fires after an hour
+    input_series:
+      - series: 'up{job="session-archive",instance="nas"}'
+        values: '1+0x12 0+0x40'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: SessionArchiveServerDown
+        exp_alerts: []
+      - eval_time: 2h10m
+        alertname: SessionArchiveServerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: session-archive
+              instance: nas
+            exp_annotations: &down
+              summary: "The session archive server cannot be scraped"
+              description: >-
+                Prometheus has not read the archive server's metrics for 1h. Either the server is down and no machine can
+                back up, or the certificate, the metrics password or the address no longer match.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  # No scrape target at all, and no machine that ever wrote.
+  - interval: 5m
+    name: nothing deployed fires every alert
+    input_series: []
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: SessionArchiveServerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: session-archive
+            exp_annotations: *down
+      - eval_time: 2h
+        alertname: SessionArchiveSnapshotMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              repo: devbox
+            exp_annotations:
+              summary: "devbox has not backed up its AI sessions for 36h"
+              description: >-
+                The archive server recorded no new snapshot from devbox. Run `session-archive status` on that
+                machine. If SessionArchiveServerDown fires too, fix that first: backups cannot be seen while it does.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+          - exp_labels:
+              severity: critical
+              repo: devbox2
+            exp_annotations:
+              summary: "devbox2 has not backed up its AI sessions for 36h"
+              description: >-
+                The archive server recorded no new snapshot from devbox2. Run `session-archive status` on that
+                machine. If SessionArchiveServerDown fires too, fix that first: backups cannot be seen while it does.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"

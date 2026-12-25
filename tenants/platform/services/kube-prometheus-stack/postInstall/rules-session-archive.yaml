@@ -1,0 +1,78 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: session-archive-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: session-archive
+      rules:
+        # One series per archive that received a snapshot in the last 36h, and
+        # none for an archive that did not.
+        #
+        # increase() alone is not enough. The server keeps its counters in
+        # memory and creates a series only at the first write, so a restart
+        # between two nightly runs takes the counter from 1 to absent to 1, and
+        # increase() reads that as no change. The subquery therefore counts a
+        # series that appears as a write, too. A series also reappears after a
+        # failed scrape without any write, so an appearance counts only if the
+        # server was being scraped 5m earlier. increase() stays for a write
+        # that lands during such a gap.
+        - record: repo:session_archive_snapshots_written:36h
+          expr: |
+            count by (repo) (
+              count_over_time(
+                (
+                  (
+                    rest_server_blob_write_total{job="session-archive", type="snapshots"}
+                    > rest_server_blob_write_total{job="session-archive", type="snapshots"} offset 5m
+                  )
+                  or
+                  (
+                    (
+                      rest_server_blob_write_total{job="session-archive", type="snapshots"}
+                      unless rest_server_blob_write_total{job="session-archive", type="snapshots"} offset 5m
+                    )
+                    and on () (up{job="session-archive"} offset 5m == 1)
+                  )
+                )[36h:5m]
+              ) > 0
+              or
+              increase(rest_server_blob_write_total{job="session-archive", type="snapshots"}[36h]) > 0
+            )
+
+        # absent() per machine, because a machine that never wrote has no
+        # series to compare. A machine added to the archive needs a line here,
+        # and a retired one must lose its line. Runs are nightly, so 36h allows
+        # one late run, not a missed one.
+        #
+        # Critical, because a warning goes only to the AI-SRE relay, which
+        # cannot reach these machines; critical also reaches a person.
+        - alert: SessionArchiveSnapshotMissing
+          expr: |
+            absent(repo:session_archive_snapshots_written:36h{repo="devbox"})
+            or
+            absent(repo:session_archive_snapshots_written:36h{repo="devbox2"})
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.repo }} has not backed up its AI sessions for 36h"
+            description: >-
+              The archive server recorded no new snapshot from {{ $labels.repo }}. Run `session-archive status` on that
+              machine. If SessionArchiveServerDown fires too, fix that first: backups cannot be seen while it does.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+        # absent() covers a rejected ScrapeConfig, for example when its Secret
+        # does not exist: then there is no target, so up is never 0.
+        - alert: SessionArchiveServerDown
+          expr: up{job="session-archive"} == 0 or absent(up{job="session-archive"})
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "The session archive server cannot be scraped"
+            description: >-
+              Prometheus has not read the archive server's metrics for 1h. Either the server is down and no machine can
+              back up, or the certificate, the metrics password or the address no longer match.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"

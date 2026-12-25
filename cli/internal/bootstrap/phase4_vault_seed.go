@@ -115,6 +115,12 @@ var staticSeedSpecs = map[string]seedSpec{
 	"truenas-csi-driver": {Path: "truenas-csi-driver", Fields: []seedField{
 		{"api_key", "PLATFORMCTL_TRUENAS_CSI_DRIVER_API_KEY", true, true},
 	}},
+	// Password of the session archive server's `metrics` user, which Prometheus
+	// scrapes with. Created on that server, not here. Optional because the
+	// archive runs without the cluster: a bootstrap must not wait for it.
+	"session-archive-metrics": {Path: "session-archive-metrics", Fields: []seedField{
+		{"password", "PLATFORMCTL_SESSION_ARCHIVE_METRICS_PASSWORD", true, true},
+	}},
 	// Phase 5 captures this block on a fresh cluster; the spec exists so it can
 	// also be re-supplied later without hand-writing KV, which is what rotating
 	// the Drive OAuth credential needs. Optional, so a bootstrap that is not
