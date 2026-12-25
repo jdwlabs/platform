@@ -14,17 +14,21 @@ spec:
         #
         # Healthy nodes stay under 30 faults/s on a 15m rate; a thrashing one
         # sat above 200 for hours. Image pulls and large restarts pass 500 but
-        # were over within 30m, which is what `for:` waits out.
+        # were over within 40m, which is what `for:` waits out.
+        #
+        # A stalling node misses scrapes and may lose its exporter pod. Either
+        # would restart `for:` just when the alert matters, hence the window on
+        # node_uname_info and the aggregation that drops the pod label.
         - alert: NodePageCacheThrashing
           expr: |
-            rate(node_vmstat_pgmajfault{job="node-exporter"}[15m])
+            max by (instance) (rate(node_vmstat_pgmajfault{job="node-exporter"}[15m]))
             * on (instance) group_left (nodename)
-            max by (instance, nodename) (node_uname_info{job="node-exporter"})
+            max by (instance, nodename) (last_over_time(node_uname_info{job="node-exporter"}[15m]))
             > 50
-          for: 45m
+          for: 1h
           labels:
             severity: warning
           annotations:
             summary: "{{ $labels.nodename }} keeps re-reading its programs from disk"
-            description: "{{ $labels.nodename }} has had {{ $value | printf \"%.0f\" }} major page faults per second for 45m. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
+            description: "{{ $labels.nodename }} has had {{ $value | printf \"%.0f\" }} major page faults per second for an hour. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

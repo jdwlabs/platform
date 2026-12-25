@@ -747,12 +747,13 @@ gates green.
 ## 8. Observability quick-refs
 
 **A node short of page cache:** `NodePageCacheThrashing` names a node that has
-been re-reading its running programs from disk for 45 minutes. `MemAvailable`
+been re-reading its running programs from disk for an hour. `MemAvailable`
 looks normal while it happens, and the next burst of load can stall the whole
 node. List what it hosts with `kubectl get pods -A -o wide --field-selector
 spec.nodeName=<node>`. If a database primary runs there, plan a switchover to a
-larger node before the next backup run (`kubectl cnpg promote`; in production
-that needs the owner's approval), then move what can run elsewhere. It can clear
+larger node before the next backup run: `kubectl cnpg promote <cluster>
+<replica> -n database`. It drops open connections once, and in production it
+needs the owner's approval. Then move what can run elsewhere. It can clear
 by itself after hours: `rate(node_vmstat_pgmajfault{job="node-exporter"}[15m])`
 is under 30 on a healthy node.
 
