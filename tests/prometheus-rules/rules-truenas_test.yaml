@@ -675,6 +675,64 @@ tests:
         alertname: TrueNASExporterAllCollectorsFailing
         exp_alerts: []
 
+  - interval: 1m
+    name: renewal failing for 5h on a working session warns
+    input_series:
+      - series: 'truenas_exporter_dial_ok'
+        values: '1+0x360'
+      - series: 'truenas_exporter_last_login_success'
+        values: '0+0x360'
+    alert_rule_test:
+      - eval_time: 4h59m
+        alertname: TrueNASExporterLoginFailing
+        exp_alerts: []
+      - eval_time: 5h1m
+        alertname: TrueNASExporterLoginFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "TrueNAS exporter cannot renew its login"
+              description: >-
+                truenas-prometheus-exporter's login attempts have failed for 5h.
+                The key has not been rejected, but the session it holds expires 30
+                days after it logged in. The pod's log names the error.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: an exporter without the last-login metric stays quiet
+    input_series:
+      - series: 'truenas_exporter_dial_ok'
+        values: '1+0x360'
+    alert_rule_test:
+      - eval_time: 5h30m
+        alertname: TrueNASExporterLoginFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: a renewal that succeeds on a later attempt does not warn
+    input_series:
+      - series: 'truenas_exporter_dial_ok'
+        values: '1+0x360'
+      - series: 'truenas_exporter_last_login_success'
+        values: '0+0x240 1+0x120'
+    alert_rule_test:
+      - eval_time: 5h30m
+        alertname: TrueNASExporterLoginFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: no accepted login is left to the critical alert
+    input_series:
+      - series: 'truenas_exporter_dial_ok'
+        values: '0+0x360'
+      - series: 'truenas_exporter_last_login_success'
+        values: '0+0x360'
+    alert_rule_test:
+      - eval_time: 5h30m
+        alertname: TrueNASExporterLoginFailing
+        exp_alerts: []
+
   # A critical VolumeStatus on a pool that is still ONLINE: no pool rule
   # fires, so this one must, once and as critical.
   - interval: 1m

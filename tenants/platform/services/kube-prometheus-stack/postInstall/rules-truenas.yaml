@@ -524,6 +524,24 @@ spec:
               Check that the NAS is up before restarting anything.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
+        # A renewal that keeps failing is silent while the old session still
+        # reads, until TrueNAS expires it. Attempts are 2h apart, so 5h is three
+        # in a row. dial_ok 0 is TrueNASPrometheusExporterAuthFailed's to report.
+        - alert: TrueNASExporterLoginFailing
+          expr: |
+            truenas_exporter_last_login_success == 0
+              and truenas_exporter_dial_ok == 1
+          for: 5h
+          labels:
+            severity: warning
+          annotations:
+            summary: "TrueNAS exporter cannot renew its login"
+            description: >-
+              truenas-prometheus-exporter's login attempts have failed for 5h.
+              The key has not been rejected, but the session it holds expires 30
+              days after it logged in. The pod's log names the error.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
         # The dead-man's switch for this exporter, mirroring
         # TrueNASGraphiteExporterDown's role for the push pipeline.
         - alert: TrueNASPrometheusExporterDown
