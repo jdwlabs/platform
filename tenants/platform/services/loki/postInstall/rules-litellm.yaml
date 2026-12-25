@@ -70,7 +70,7 @@ data:
                 sum by (model_group) (count_over_time(
                   {namespace="ai-sre", container="litellm"}
                   |= "litellm_attempt_failed"
-                  | regexp "^litellm_attempt_failed status=(?:404|410) model_group=(?P<model_group>[A-Za-z0-9](?:[A-Za-z0-9._:/-]*[A-Za-z0-9_-])?)$"
+                  | regexp "^litellm_attempt_failed status=(?:404|410) model_group=(?P<model_group>[A-Za-z0-9][A-Za-z0-9._:/-]*)$"
                   | model_group != ""
                   | model_group != "invalid"
                 [24h]))
