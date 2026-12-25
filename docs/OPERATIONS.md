@@ -748,14 +748,35 @@ The ruler's rule store keys tenants by *directory*: files sitting directly in
 the watch folder are ignored, not loaded into a default org. The sidecar mounts
 at `/rules/platform` precisely so that directory is the org name.
 
-`LiteLLMModelRetired` and `LiteLLMModelNotFound` (`rules-litellm.yaml`) name an
-AI model, or the LiteLLM route to it, that its provider answers with HTTP 410 or
-404. A dead primary stays silent while a fallback answers. The 410 notice can
-also fire for a dead middle fallback while requests still succeed.
-Both match NVIDIA NIM's wording only. Replace the model in
-`tenants/platform/services/litellm/values.yaml`. Test the replacement with a
-real request first: a model can be in the provider's public list and still
-answer 404.
+`LiteLLMModelRetired`, `LiteLLMModelNotFound` and `LiteLLMPrimaryModelGone`
+(`rules-litellm.yaml`) name an AI model, or the LiteLLM route to it, that its
+provider answers with HTTP 410 or 404. Each dead model should raise one notice:
+
+| Failure | 410 (NVIDIA NIM) | 404 (NVIDIA NIM) |
+|---|---|---|
+| Dead primary, a fallback answers | `PrimaryModelGone` | `PrimaryModelGone` |
+| Dead fallback, a later one answers | `ModelRetired` | `ModelNotFound` |
+| Every model dead | `ModelRetired`, one per model name | `ModelNotFound`, one per route and fallback |
+
+The first two notices read LiteLLM's own error lines and match NVIDIA NIM's
+wording only. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
+the gateway's callback (`custom-callbacks-configmap.yaml`) prints for a
+request's first failed attempt, the only trace of a dead primary:
+
+```
+litellm_attempt_failed status=404 model_group=pr-reviewer
+```
+
+One line per failed request, however many retries and fallbacks followed. It
+carries `status=none` when the error had no HTTP status, and nothing from the
+request or the error text. A dead fallback on another provider is still not
+reported while something answers, and neither is an error that arrives after a
+streamed reply has started. A model retired under two routes can be reported
+once for each.
+
+Replace the model in `tenants/platform/services/litellm/values.yaml`. Test the
+replacement with a real request first: a model can be in the provider's public
+list and still answer 404.
 
 **Prometheus alert routes:** the Discord receiver reads `kv/alertmanager`
 `discord_webhook_url`; the config is the `alertmanager-config` **Secret**,
