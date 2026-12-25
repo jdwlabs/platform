@@ -112,6 +112,15 @@ spec:
                 # the home directory, which no longer exists for this uid.
                 - name: RCLONE_CONFIG
                   value: /tmp/rclone.conf
+                - name: KEEP_DAYS
+                  value: "3"
+                # One day of runs, kept whatever their age.
+                - name: KEEP_NEWEST
+                  value: "4"
+                # Same floor as the publish step: a dump below it is suspect,
+                # so it does not count towards KEEP_NEWEST.
+                - name: MIN_BYTES
+                  value: "52428800"
               # `rclone copy` exits 0 having copied nothing, so its exit code
               # is not evidence that a dump reached Drive -- prd backups once
               # stopped landing for six days with every run green. The size
@@ -125,6 +134,18 @@ spec:
               # and depth limit keep this from reaching the litellm dumps in the
               # subdirectory, which have their own job. Expiry failure is only
               # warned about: the upload above has already succeeded.
+              #
+              # Age alone would delete every older dump on the first run after
+              # an outage, and would age out the last good ones while a broken
+              # source kept uploading tiny dumps. So the newest few of a
+              # plausible size are kept whatever their age, and a listing that
+              # fails or shows none of them deletes nothing.
+              #
+              # Everything comes from one listing, with ages read off the names:
+              # Drive can return an incomplete list without an error, and two
+              # lists that disagree would delete the dumps missing from the
+              # first. Only names this job writes count, so a hand-made copy is
+              # neither deleted nor kept in place of a scheduled dump.
               command:
                 - /bin/sh
                 - -c
@@ -148,9 +169,30 @@ spec:
                   echo "verified $NAME on Drive, $REMOTE_BYTES bytes"
                   printf 'name=%s\nbytes=%s\nverified_at=%s\n' \
                     "$NAME" "$REMOTE_BYTES" "$(date +%s)" > /result/verified
-                  rclone delete gdrive:postgres-backups --min-age 7d --drive-use-trash=false \
-                    --include 'prd-*.sql.gz' --max-depth 1 \
-                    || echo "WARN: backup expiry failed" >&2
+                  expire() {
+                    cutoff="$(date -u -d "@$(($(date +%s) - KEEP_DAYS * 86400))" +%Y%m%dT%H%M%SZ)" || return 1
+                    dumps="$(rclone lsf gdrive:postgres-backups --files-only --max-depth 1 \
+                      --include 'prd-*.sql.gz' --format sp --separator ';' \
+                      | grep -E '^[0-9]+;prd-[0-9]{8}T[0-9]{6}Z\.sql\.gz$')" || return 1
+                    case "$dumps" in *";$NAME"*) ;; *) return 1 ;; esac
+                    old="$(printf '%s\n' "$dumps" \
+                      | awk -F';' -v cutoff="prd-$cutoff" '$2 < cutoff { print $2 }')" || return 1
+                    keep="$(printf '%s\n' "$dumps" \
+                      | awk -F';' -v min="$MIN_BYTES" '$1 + 0 >= min + 0 { print $2 }' \
+                      | sort -r | sed -n "1,${KEEP_NEWEST}p" | tr '\n' ' ')" || return 1
+                    [ -n "$keep" ] || return 1
+                    rc=0
+                    for n in $old; do
+                      case " $keep" in *" $n "*) continue ;; esac
+                      if rclone deletefile "gdrive:postgres-backups/$n" --drive-use-trash=false; then
+                        echo "expired $n"
+                      else
+                        rc=1
+                      fi
+                    done
+                    return "$rc"
+                  }
+                  expire || echo "WARN: backup expiry failed" >&2
                   # Read after expiry so it reflects what the Drive holds between
                   # runs. The dump is already safe, so nothing here may fail the
                   # run; a missing reading has its own alert. stderr is dropped
