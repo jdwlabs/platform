@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -39,6 +40,10 @@ func run(logger *slog.Logger) error {
 	if repo == "" || owner == "" || namespace == "" {
 		return errors.New("GITHUB_REPO, OWNER_LOGIN and ROUTE_NAMESPACE must all be set")
 	}
+	ownerID, err := strconv.ParseInt(os.Getenv("OWNER_ID"), 10, 64)
+	if err != nil || ownerID <= 0 {
+		return errors.New("OWNER_ID must be the numeric GitHub account ID of OWNER_LOGIN")
+	}
 	// Not fatal when missing: the switch must still run to close pages, and it
 	// refuses to open any.
 	pod := adminswitch.Pod{Name: os.Getenv("POD_NAME"), UID: types.UID(os.Getenv("POD_UID"))}
@@ -65,6 +70,7 @@ func run(logger *slog.Logger) error {
 		},
 		Rules: &adminswitch.Rules{
 			Owner:       owner,
+			OwnerID:     ownerID,
 			Environment: environment,
 			Path:        ".github/workflows/" + workflowFile,
 		},

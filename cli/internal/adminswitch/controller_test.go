@@ -28,6 +28,7 @@ import (
 const (
 	testPath = ".github/workflows/admin-page-access.yml"
 	testEnv  = "admin-page-access"
+	ownerID  = 42
 )
 
 var start = time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
@@ -35,6 +36,7 @@ var start = time.Date(2027, 1, 10, 12, 0, 0, 0, time.UTC)
 type fakeRun struct {
 	Run
 	approver   string
+	approverID int64
 	state      string
 	env        string
 	approvedAt time.Time
@@ -124,14 +126,14 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if run.earlier != "" {
 				reviews = append(reviews, map[string]any{
 					"state":        run.earlier,
-					"user":         map[string]any{"login": run.approver},
+					"user":         map[string]any{"login": run.approver, "id": run.approverID},
 					"environments": []any{map[string]any{"name": run.env}},
 				})
 			}
 			if run.state != "" {
 				reviews = append(reviews, map[string]any{
 					"state":        run.state,
-					"user":         map[string]any{"login": run.approver},
+					"user":         map[string]any{"login": run.approver, "id": run.approverID},
 					"environments": []any{map[string]any{"name": run.env}},
 				})
 			}
@@ -176,7 +178,7 @@ func (h *harness) restart() {
 	h.ctl = &Controller{
 		GitHub: &GitHub{BaseURL: h.server.URL, Repo: "o/r", Workflow: "admin-page-access.yml",
 			Client: &http.Client{Timeout: 200 * time.Millisecond}, Now: clock},
-		Rules:  &Rules{Owner: "owner", Environment: testEnv, Path: testPath},
+		Rules:  &Rules{Owner: "owner", OwnerID: ownerID, Environment: testEnv, Path: testPath},
 		Routes: Routes{Client: h.kube, Namespace: "admin-switch", Owner: h.pod},
 		Now:    clock,
 		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -191,7 +193,7 @@ func (h *harness) dispatch(title string) *fakeRun {
 		Run: Run{ID: h.nextID, RunAttempt: 1, Event: "workflow_dispatch", Status: "completed", Conclusion: "success",
 			HeadBranch: "main", Path: testPath, DisplayTitle: title,
 			CreatedAt: h.now.Add(-time.Minute), UpdatedAt: h.now},
-		approver: "owner", state: "approved", env: testEnv, approvedAt: h.now, jobs: 1, jobResult: "success",
+		approver: "owner", approverID: ownerID, state: "approved", env: testEnv, approvedAt: h.now, jobs: 1, jobResult: "success",
 	}
 	h.gh.runs = append([]*fakeRun{run}, h.gh.runs...)
 	return run
@@ -287,7 +289,12 @@ func TestRefusedRuns(t *testing.T) {
 		"path with ref":       func(r *fakeRun) { r.Path = testPath + "@refs/heads/x" },
 		"re-run":              func(r *fakeRun) { r.RunAttempt = 2 },
 		"no approval":         func(r *fakeRun) { r.state = "" },
-		"wrong approver":      func(r *fakeRun) { r.approver = "agent-bot" },
+		"wrong approver":      func(r *fakeRun) { r.approver, r.approverID = "agent-bot", 7 },
+		"reused login":        func(r *fakeRun) { r.approverID = 7 },
+		"approver without id": func(r *fakeRun) { r.approverID = 0 },
+		"id under other name": func(r *fakeRun) { r.approver = "renamed" },
+		"approved days later": func(r *fakeRun) { r.CreatedAt = r.approvedAt.Add(-5 * 24 * time.Hour) },
+		"no creation time":    func(r *fakeRun) { r.CreatedAt = time.Time{} },
 		"rejected":            func(r *fakeRun) { r.state = "rejected" },
 		"pending review":      func(r *fakeRun) { r.state = "pending" },
 		"other environment":   func(r *fakeRun) { r.env = "non" },
@@ -328,15 +335,20 @@ func TestOwnerLoginIsCaseInsensitive(t *testing.T) {
 // the configured owner's approval counts either way.
 func TestApproverMayDifferFromRequester(t *testing.T) {
 	const requester, approver = "requester-account", "approver-account"
-	for name, tc := range map[string]struct{ reviewedBy, open string }{
-		"approved by the approver":  {approver, "grafana"},
-		"approved by the requester": {requester, ""},
+	const requesterID, approverID = 1001, 1002
+	for name, tc := range map[string]struct {
+		reviewedBy string
+		id         int64
+		open       string
+	}{
+		"approved by the approver":  {approver, approverID, "grafana"},
+		"approved by the requester": {requester, requesterID, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			h.ctl.Rules.Owner = approver
+			h.ctl.Rules.Owner, h.ctl.Rules.OwnerID = approver, approverID
 			run := h.dispatch("admin-page open grafana 30m")
-			run.requester, run.approver = requester, tc.reviewedBy
+			run.requester, run.approver, run.approverID = requester, tc.reviewedBy, tc.id
 			h.after(0)
 			h.want(tc.open)
 		})
@@ -346,14 +358,45 @@ func TestApproverMayDifferFromRequester(t *testing.T) {
 func TestWindowRunsFromApprovalNotFromDispatch(t *testing.T) {
 	h := newHarness(t)
 	run := h.dispatch("admin-page open grafana 30m")
-	run.CreatedAt = h.now.Add(-5 * time.Hour)
+	run.CreatedAt = h.now.Add(-maxApprovalWait)
 	h.after(0)
 	h.want("grafana")
+	h.after(30*time.Minute - time.Second)
+	h.want("grafana")
+}
+
+func TestLateApprovalOpensNothing(t *testing.T) {
+	h := newHarness(t)
+	h.dispatch("admin-page open vault 120m").CreatedAt = h.now.Add(-maxApprovalWait - time.Second)
+	h.after(0)
+	h.want("")
+}
+
+// Closing is safe however late it comes.
+func TestLateCloseAllStillCloses(t *testing.T) {
+	h := newHarness(t)
+	h.dispatch("admin-page open grafana 120m")
+	h.after(0)
+	h.want("grafana")
+	h.now = h.now.Add(time.Hour)
+	h.dispatch("admin-page close-all").CreatedAt = h.now.Add(-50 * time.Minute)
+	h.after(0)
+	h.want("")
+}
+
+func TestUnsetOwnerIDMatchesNobody(t *testing.T) {
+	h := newHarness(t)
+	h.ctl.Rules.OwnerID = 0
+	h.dispatch("admin-page open grafana 30m").approverID = 0
+	h.after(0)
+	h.want("")
 }
 
 func TestApprovalTimeAheadOfOurClockCannotExtendTheWindow(t *testing.T) {
 	h := newHarness(t)
-	h.dispatch("admin-page open grafana 120m").approvedAt = h.now.Add(10 * time.Hour)
+	run := h.dispatch("admin-page open grafana 120m")
+	run.approvedAt = h.now.Add(10 * time.Hour)
+	run.CreatedAt = run.approvedAt.Add(-time.Minute)
 	h.after(0)
 	h.want("")
 }
@@ -362,7 +405,9 @@ func TestApprovalTimeAheadOfOurClockCannotExtendTheWindow(t *testing.T) {
 // every poll.
 func TestSlowClockCannotStretchTheWindow(t *testing.T) {
 	h := newHarness(t)
-	h.dispatch("admin-page open grafana 30m").approvedAt = h.now.Add(time.Hour)
+	run := h.dispatch("admin-page open grafana 30m")
+	run.approvedAt = h.now.Add(time.Hour)
+	run.CreatedAt = run.approvedAt.Add(-time.Minute)
 	openFor := time.Duration(0)
 	for range 4 * 60 {
 		h.after(TickInterval)

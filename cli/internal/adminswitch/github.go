@@ -36,6 +36,7 @@ type review struct {
 	State string `json:"state"`
 	User  struct {
 		Login string `json:"login"`
+		ID    int64  `json:"id"`
 	} `json:"user"`
 	Environments []struct {
 		Name string `json:"name"`
