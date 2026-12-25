@@ -1,0 +1,43 @@
+# LiteLLM exports no metrics here, so its logs are the only sign that a provider
+# has dropped a model. A dead primary stays silent while a fallback answers. The
+# 410 notice can also fire for a dead middle fallback while requests still
+# succeed. Info, because that goes straight to Discord. A warning would go to
+# the AI-SRE relay, which depends on these same models.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-litellm
+  namespace: monitoring
+  labels:
+    loki_rule: "true"
+data:
+  litellm.yaml: |
+    groups:
+      - name: litellm-retired-models
+        interval: 15m
+        rules:
+          # The narrow name pattern keeps out prompts that quote this rule. A
+          # day, because a fallback that is rarely called would otherwise fire
+          # and resolve on every call.
+          - alert: LiteLLMModelRetired
+            expr: |
+              sum by (model) (count_over_time({namespace="ai-sre", container="litellm"} |= "Error code: 410" | regexp "The model '(?P<model>[A-Za-z0-9][A-Za-z0-9._:/-]*)' has reached its end of life" | model != "" [24h])) > 0
+            labels:
+              severity: info
+            annotations:
+              summary: "AI model {{ $labels.model }} was retired by its provider"
+              description: "The provider answered HTTP 410 for {{ $labels.model }} in the last 24h ({{ $value }} log lines). A call to it failed. Replace it in tenants/platform/services/litellm/values.yaml. The alert clears up to a day after the last failed call."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+          # NVIDIA also drops a model with a 404 that names an internal id, not
+          # the model, and may keep it in its public list. LiteLLM's own route
+          # name is the only usable label. Other providers word a 404 without the
+          # text "Error code: 404", so this does not match them.
+          - alert: LiteLLMModelNotFound
+            expr: |
+              sum by (model_group) (count_over_time({namespace="ai-sre", container="litellm"} |= "NotFoundError" |= "Error code: 404" | regexp "Received Model Group=(?P<model_group>[A-Za-z0-9][A-Za-z0-9._-]*)" | model_group != "" [24h])) > 0
+            labels:
+              severity: info
+            annotations:
+              summary: "AI route {{ $labels.model_group }} points at a model its provider cannot find"
+              description: "The provider answered HTTP 404 for {{ $labels.model_group }} in the last 24h ({{ $value }} log lines). A request failed on every model of that route. Send the model a test request; if it still fails, replace it in tenants/platform/services/litellm/values.yaml."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
