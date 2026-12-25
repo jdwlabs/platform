@@ -13,6 +13,11 @@ const settleMargin = 10 * time.Minute
 // clockTolerance is how far ahead of our clock an approval may be.
 const clockTolerance = 2 * time.Minute
 
+// maxApprovalWait is how long after its request an approval still opens a page.
+// A wait timer or a slow job on the environment could otherwise hold an approved
+// run back and open the page days later, when nobody expects it.
+const maxApprovalWait = 30 * time.Minute
+
 // closeRecheck is how long a close-all that looks unapproved is asked about
 // again, in case GitHub's answer was stale. It is bounded because every check
 // spends the shared hourly allowance.
@@ -46,7 +51,10 @@ type verdict struct {
 
 // Rules decides which runs count.
 type Rules struct {
-	Owner       string
+	Owner string
+	// OwnerID is the account's number. A login can be taken by somebody else
+	// after a rename; the number cannot.
+	OwnerID     int64
 	Environment string
 	Path        string
 
@@ -120,9 +128,13 @@ func (r *Rules) approvedByOwner(reviews []review, closing bool) bool {
 		if rv.State == "rejected" && !closing {
 			return false
 		}
-		approved = approved || (rv.State == "approved" && strings.EqualFold(rv.User.Login, r.Owner))
+		approved = approved || (rv.State == "approved" && r.isOwner(rv))
 	}
 	return approved
+}
+
+func (r *Rules) isOwner(rv review) bool {
+	return r.OwnerID != 0 && rv.User.ID == r.OwnerID && strings.EqualFold(rv.User.Login, r.Owner)
 }
 
 // Decide works out the wanted state from the run list.
@@ -158,6 +170,10 @@ func (r *Rules) Decide(ctx context.Context, gh *GitHub, runs []Run, now time.Tim
 			earliest = run.CreatedAt
 		}
 		if err != nil || !v.approved {
+			continue
+		}
+		// Both times are GitHub's, so our own clock plays no part.
+		if v.at.Sub(run.CreatedAt) > maxApprovalWait {
 			continue
 		}
 		// With a slow clock the limit below would move forward at every poll.
