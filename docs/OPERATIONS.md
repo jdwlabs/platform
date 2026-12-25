@@ -767,12 +767,21 @@ request's first failed attempt, the only trace of a dead primary:
 litellm_attempt_failed status=404 model_group=pr-reviewer
 ```
 
-One line per failed request, however many retries and fallbacks followed. It
-carries `status=none` when the error had no HTTP status, and nothing from the
-request or the error text. A dead fallback on another provider is still not
-reported while something answers, and neither is an error that arrives after a
-streamed reply has started. A model retired under two routes can be reported
-once for each.
+At most one line per request, however many retries and fallbacks followed, and
+nothing from the request or the error text but the route name. The rules match
+only 404 and 410. The other lines a reader may meet:
+
+- A primary that LiteLLM is cooling down after an error prints nothing, so a
+  dead primary shows one line per cooldown, not one per request.
+- An error after a streamed reply has started can print `status=none` under a
+  fallback's name. It is not reported.
+- A request refused before routing, such as for an unknown model, prints
+  nothing unless the caller sends its own `metadata.model_group`. That value is
+  then printed with status 400, limited to 64 safe characters.
+
+A dead fallback on a provider other than NVIDIA NIM is still not reported while
+something answers. A model retired under two routes can be reported once for
+each.
 
 Replace the model in `tenants/platform/services/litellm/values.yaml`. Test the
 replacement with a real request first: a model can be in the provider's public
