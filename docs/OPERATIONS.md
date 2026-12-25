@@ -556,18 +556,20 @@ More than 20 sign-ins refused (`401` or `429`) on `/auth/authenticate` in
 `jdwlabs-prd` within an hour. Normal is a handful a day at most; one person
 mistyping does not get near 20. It goes to Discord only.
 
-Look, without reading any logs:
+Look, without reading any logs, at this graphed over the last two hours:
 
 ```
-sum by (job, status) (increase(http_server_requests_seconds_count{namespace="jdwlabs-prd", uri="/auth/authenticate"}[10m]))
+sum by (job, pod, status) (http_server_requests_seconds_count{namespace="jdwlabs-prd", uri="/auth/authenticate"})
 ```
 
-This reads low for a pod's first requests; the alert's own count does not.
+These are plain counts since each container started, so even a pod's first
+request shows. A count that drops means a restart, not that anything stopped.
 
-- Flat again: it has stopped. Note the time and size.
-- Still climbing with no `200`: someone is guessing and not getting in. Nothing
-  limits the rate yet, so keep watching.
-- `200`s rising with it: a guess may have worked. Find the targeted account in
+- `401` and `429` flat for the last few minutes: it has stopped. Note the time and size.
+- Still climbing with no new `200`: someone is guessing and not getting in.
+  Nothing limits the rate yet, so keep watching.
+- A `200` that rose or first appeared during or after the burst, even if the
+  refusals have stopped: a guess may have worked. Find the targeted account in
   the `usersrole` log (or `identity-service`, once it serves sign-in) and reset
   its password. A token the attacker already holds keeps working for up to two
   hours after the reset.
