@@ -30,7 +30,8 @@ mutation:
 
 - **A rejected API key is never tried again** by that process.
 - At most one attempt per 2 hours, whatever the reason, including failures to
-  reach the NAS that spend no credential. So at most 12 attempts a day.
+  reach the NAS that spend no credential. So at most 13 attempts in the first
+  24 hours of a process.
 - The old session keeps serving until the new one is logged in.
 - The 5 minute wait after a lost socket is for a rebooting NAS: any error
   answered to a login call is treated as a rejection, and a middleware that is
@@ -38,8 +39,12 @@ mutation:
 
 A scrape never causes a login; a timer does.
 
-A process restart is still an attempt and forgets an earlier rejection. The
-exporter never exits over a failed login, so it does not cause restarts.
+A process restart is still an attempt, with no 2 hour gap, and forgets an
+earlier rejection. The exporter does not exit over a failed login, and does not
+read a failed socket again (the WebSocket library panics if it is read often
+enough). A liveness probe that reads `/metrics` still calls the NAS, so a slow
+NAS can restart the pod; the probe is changed with the image that renews
+sessions.
 
 ## Signals
 
@@ -48,6 +53,8 @@ exporter never exits over a failed login, so it does not cause restarts.
 - `truenas_exporter_last_login_success` is the outcome of the latest attempt.
 - `truenas_exporter_session_start_time_seconds` is when the current session
   logged in.
+- `TrueNASExporterLoginFailing` warns when attempts have failed for 5 hours and
+  the key has not been rejected.
 - `TrueNASExporterAllCollectorsFailing` pages when nothing can be read for 15
   minutes while the exporter is up.
 
