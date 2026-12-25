@@ -1,4 +1,4 @@
-# Unit tests for CNPGReplicationSlotInactive.
+# Unit tests for CNPGReplicationSlotInactive and CNPGClusterInstancesOnSameNode.
 #
 # The series shapes are the live ones: CNPG mirrors each HA slot onto every
 # standby, and those copies report active=0 for as long as they exist. The
@@ -116,3 +116,54 @@ tests:
       - eval_time: 2h
         alertname: CNPGReplicationSlotInactive
         exp_alerts: []
+
+  # The intended layout. A second kube-state-metrics pod reports the same
+  # instances for a while, and the non-prd instance shares the node.
+  - interval: 1m
+    name: two prd instances on one node are silent
+    input_series:
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-1",node="talos-4h8-zy6",instance="a"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-10",node="talos-4h8-zy6",instance="a"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-1",node="talos-4h8-zy6",instance="b"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-10",node="talos-4h8-zy6",instance="b"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-6",node="talos-lx0-6a4",instance="a"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-non-3",node="talos-4h8-zy6",instance="a"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CNPGClusterInstancesOnSameNode
+        exp_alerts: []
+
+  - interval: 1m
+    name: all prd instances on one node fire after thirty minutes
+    input_series:
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-1",node="talos-4h8-zy6"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-6",node="talos-4h8-zy6"}'
+        values: '1+0x60'
+      - series: 'kube_pod_info{namespace="database",pod="platform-postgresql-cluster-prd-10",node="talos-4h8-zy6"}'
+        values: '1+0x60'
+    alert_rule_test:
+      - eval_time: 29m
+        alertname: CNPGClusterInstancesOnSameNode
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: CNPGClusterInstancesOnSameNode
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: database
+              cnpg_cluster: platform-postgresql-cluster-prd
+              node: talos-4h8-zy6
+            exp_annotations:
+              summary: "All prd PostgreSQL instances are on talos-4h8-zy6"
+              description: >-
+                3 instances of platform-postgresql-cluster-prd share node talos-4h8-zy6, so losing
+                it stops the database. Expected while the other large worker is drained or down. Once that worker
+                is back, delete one replica pod (never the primary) and it is placed there with its volume.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#3-postgresql-operations"
