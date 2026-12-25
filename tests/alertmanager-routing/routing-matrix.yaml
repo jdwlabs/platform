@@ -120,6 +120,12 @@ cases:
       severity: critical
     receivers: ['ai-sre', 'discord']
 
+  - name: the exporter failing to renew its login reaches the agent only
+    labels:
+      alertname: TrueNASExporterLoginFailing
+      severity: warning
+    receivers: ['ai-sre']
+
   # The relay's dead-man's switches are critical precisely so the alert saying
   # the relay is dark does not go only to the dark relay.
   - name: relay dead-mans-switch reaches humans, not only the relay
