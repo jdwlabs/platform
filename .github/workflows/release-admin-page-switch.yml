@@ -1,0 +1,84 @@
+name: Release admin-page-switch
+
+# Its own tag prefix, so it releases independently of the other binaries in
+# this Go module.
+on:
+  push:
+    tags:
+      - 'admin-page-switch-v[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # A tag can be put on any commit, and the image is meant to be built only
+      # from reviewed code.
+      - name: Require the tagged commit to be on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_SHA is not on main; tag a merged commit."
+            exit 1
+          fi
+
+      - name: Resolve image tag from the pushed ref
+        id: tag
+        run: |
+          ref="${GITHUB_REF#refs/tags/admin-page-switch-}"
+          echo "version=${ref}" >> "$GITHUB_OUTPUT"
+
+      # Docker Hub, matching every other first-party image this org publishes
+      # (ai-sre-relay, agents) — not GHCR, which defaults new packages to
+      # private and pulls anonymously as 403 from the cluster with no
+      # imagePullSecret configured for it.
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_PASSWORD }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build (no push) for the Trivy scan
+        uses: docker/build-push-action@v7
+        with:
+          context: cli
+          file: cli/cmd/admin-page-switch/Dockerfile
+          load: true
+          tags: docker.io/jdwlabs/admin-page-switch:${{ steps.tag.outputs.version }}
+
+      # Gate the push on the same bar the rest of this repo's images are
+      # held to (see the truenas-csi chart hardening commit history) rather
+      # than publishing first and finding out later.
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: docker.io/jdwlabs/admin-page-switch:${{ steps.tag.outputs.version }}
+          severity: CRITICAL,HIGH
+          exit-code: '1'
+
+      - name: Push
+        uses: docker/build-push-action@v7
+        with:
+          context: cli
+          file: cli/cmd/admin-page-switch/Dockerfile
+          push: true
+          tags: |
+            docker.io/jdwlabs/admin-page-switch:${{ steps.tag.outputs.version }}
+            docker.io/jdwlabs/admin-page-switch:latest
+
+      - name: Resolve pushed digest
+        run: |
+          docker buildx imagetools inspect \
+            "docker.io/jdwlabs/admin-page-switch:${{ steps.tag.outputs.version }}" \
+            --format '{{json .Manifest}}' | tee digest.json
+          echo "Copy the sha256 digest above into the Deployment's image reference \
+            (tenants/platform/services/admin-page-switch/postInstall/deployment.yaml) \
+            in a follow-up commit — this workflow does not write back to the repo."
