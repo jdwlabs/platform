@@ -159,12 +159,13 @@ spec:
     - name: backup-drive-space
       rules:
         # Three days of the ~450 MB prd and ~58 MB LiteLLM dumps hold about
-        # 6 GiB of a 15 GiB account, so normal free space is near 9 GiB. One
-        # run of both dumps is about 0.5 GiB: 1 GiB is two runs, some 12h of
-        # uploads if expiry stops.
+        # 6 GiB of a 15 GiB account, so normal free space is near 9 GiB. Four
+        # runs a day of both dumps add about 1.9 GiB, so if expiry stops this
+        # fires about a day and a half later with some three days of uploads
+        # left.
         - alert: BackupDriveSpaceLow
           expr: |
-            last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m]) < 1024 * 1024 * 1024
+            last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m]) < 6 * 1024 * 1024 * 1024
           for: 30m
           labels:
             severity: critical
@@ -172,7 +173,7 @@ spec:
           annotations:
             summary: "The backup Drive has {{ $value | humanize1024 }}B free"
             description: >-
-              Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both
+              Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both
               backup jobs fail and cannot recover on their own.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
