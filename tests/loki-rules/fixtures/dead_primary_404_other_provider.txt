@@ -1,0 +1,2 @@
+litellm_attempt_failed status=404 model_group=o404
+INFO:     127.0.0.1 - "POST /v1/chat/completions HTTP/1.1" 200 OK
