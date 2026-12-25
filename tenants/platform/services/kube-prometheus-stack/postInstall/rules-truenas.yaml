@@ -536,11 +536,11 @@ spec:
             description: "truenas-prometheus-exporter has been unscrapeable for 10m. Pool state, capacity, temperature and SMART alerting are blind until it recovers."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
-        # truenas_exporter_dial_ok is set once, at process start, and never
-        # retried (main.go) — a rejected or failed dial stays 0 for the rest
-        # of that pod's life, so this needs no `for:` window to debounce a
-        # transient blip; there isn't one. Distinguishes "the exporter is
-        # up but its one connection attempt failed" from
+        # truenas_exporter_dial_ok is 0 only when no login has ever succeeded
+        # or the key has since been rejected. A renewal that cannot reach the
+        # NAS leaves it at 1, so there is no transient blip to debounce with a
+        # `for:` window. Distinguishes "the exporter is up but has no accepted
+        # login" from
         # TrueNASPrometheusExporterDown's "the exporter is not answering
         # scrapes at all" — the fix is different (redeploy vs. investigate
         # the pod), and only this alert should mention rotating the key.
@@ -550,5 +550,10 @@ spec:
             severity: critical
           annotations:
             summary: "TrueNAS API-polling exporter never authenticated"
-            description: "truenas-prometheus-exporter's one, process-lifetime dial to the TrueNAS middleware failed or was rejected. It will not retry on its own — check the pod's logs for the reason, fix it (rotate kv/truenas-prometheus, not kv/truenas-csi), and redeploy."
+            description: >-
+              truenas-prometheus-exporter has no accepted login to the TrueNAS
+              middleware: the dial failed or the key was rejected. A rejected key
+              is never retried. Check the pod's logs for the reason; for a
+              rejection rotate kv/truenas-prometheus (not kv/truenas-csi) and
+              restart the pod.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

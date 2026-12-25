@@ -67,11 +67,12 @@ var (
 	)
 )
 
-// Collector implements prometheus.Collector against a single already-
-// authenticated TrueNAS session.
+// Collector implements prometheus.Collector against an authenticated TrueNAS
+// session.
 //
-// It never dials or re-dials — see cmd/truenas-prometheus-exporter/main.go
-// for why a scrape-time reconnect is deliberately not implemented here.
+// It never dials or re-dials: a scrape-driven reconnect would tie the number
+// of authentication attempts to the scrape rate. Session does that on its own
+// clock.
 type Collector struct {
 	caller truenas.Caller
 	// onError receives every sub-collector failure so main can log it; the
@@ -106,14 +107,10 @@ func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
 // couldn't" shape cli/internal/truenas/inventory.go already uses for the
 // iSCSI session read.
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
-	ctx := context.Background()
-
 	c.run(ch, "pool_state", c.collectPoolState)
 	c.run(ch, "dataset_capacity", c.collectDatasetCapacity)
 	c.run(ch, "disk_temperature", c.collectDiskTemperatures)
 	c.run(ch, "alerts", c.collectAlerts)
-
-	_ = ctx
 }
 
 func (c *Collector) run(ch chan<- prometheus.Metric, name string, fn func(context.Context, chan<- prometheus.Metric) error) {

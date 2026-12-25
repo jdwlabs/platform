@@ -33,7 +33,6 @@ const (
 	caFileEnv     = "TRUENAS_PROMETHEUS_CA_FILE"
 	skipVerifyEnv = "TRUENAS_PROMETHEUS_INSECURE_SKIP_TLS_VERIFY"
 	defaultListen = ":9124"
-	dialTimeout   = 20 * time.Second
 )
 
 func main() {
@@ -56,69 +55,51 @@ func main() {
 		SkipVerify: os.Getenv(skipVerifyEnv) == "true",
 	}
 
-	// Exactly one dial, exactly one authentication attempt, for the lifetime
-	// of this process. See docs/adr/0025's "an authentication attempt is a
-	// mutation" finding: four rejected auth.login_with_api_key calls in a
+	// A login attempt is a mutation (docs/adr/0025): four rejected ones in a
 	// short window invalidated the truenas-csi key and took every class of
-	// provisioning down. A crash-and-restart-on-failure exporter would turn
-	// every CrashLoopBackOff cycle into exactly that kind of attempt, against
-	// a key this exporter does not own the blast radius of alone — so a
-	// failed dial here is terminal for this process's ability to scrape, not
-	// a reason to exit and let Kubernetes retry it. The process stays up,
-	// keeps answering /metrics with truenas_exporter_dial_ok=0, and a human
-	// redeploying it (after fixing whatever the dial error names) is the only
-	// path to a second attempt.
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
-	caller, dialErr := truenas.Dial(ctx, addr, apiKey, tlsOpts)
-	cancel()
+	// provisioning down. So a failed login never exits the process for
+	// Kubernetes to retry; Session alone decides when another one is made, and
+	// after a rejection none is. /metrics stays up throughout so the probes do
+	// not restart the pod, which would be an attempt of its own.
+	session := truenasexporter.NewSession(
+		func(ctx context.Context) (truenas.Caller, error) {
+			return truenas.Dial(ctx, addr, apiKey, tlsOpts)
+		},
+		func(reason string, err error) {
+			switch {
+			case err == nil:
+				logger.Info("logged in to TrueNAS", "reason", reason)
+			case errors.Is(err, truenas.ErrAPIKeyRejected):
+				logger.Error("TrueNAS rejected the API key",
+					"reason", reason,
+					"error", err.Error(),
+					"remedy", "fix the credential and redeploy — this process will not retry",
+				)
+			default:
+				logger.Error("failed to connect to TrueNAS",
+					"reason", reason,
+					"error", err.Error(),
+					"remedy", "check connectivity/TLS — this process retries, hours apart",
+				)
+			}
+		},
+	)
+	session.Maintain(context.Background())
 
-	dialOK := prometheus.NewGauge(prometheus.GaugeOpts{
-		Name: "truenas_exporter_dial_ok",
-		Help: "1 if the one, process-lifetime dial+authenticate to the TrueNAS " +
-			"middleware succeeded; 0 if it failed. Never retried in-process — see " +
-			"main.go for why a retry here is a credential-invalidation risk, not " +
-			"just a reliability trade-off.",
-	})
-	prometheus.MustRegister(dialOK)
-
-	if dialErr != nil {
-		dialOK.Set(0)
-		switch {
-		case errors.Is(dialErr, truenas.ErrAPIKeyRejected):
-			logger.Error("TrueNAS rejected the API key on the one dial attempt this process will make",
-				"error", dialErr.Error(),
-				"remedy", "fix the credential and redeploy — this process will not retry",
-			)
-		default:
-			logger.Error("failed to connect to TrueNAS on the one dial attempt this process will make",
-				"error", dialErr.Error(),
-				"remedy", "fix connectivity/TLS and redeploy — this process will not retry",
-			)
-		}
-		serveDegraded(logger, listen)
-		return
-	}
-	dialOK.Set(1)
-	defer caller.Close()
-
-	collector := truenasexporter.New(caller, func(name, msg string) {
+	collector := truenasexporter.New(session, func(name, msg string) {
 		logger.Warn("sub-collector failed", "collector", name, "error", msg)
 	})
-	prometheus.MustRegister(collector)
+	prometheus.MustRegister(session, session.Gate(collector))
 
-	serve(logger, listen)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go session.Run(ctx)
+	defer func() { _ = session.Close() }()
+
+	serve(ctx, logger, listen)
 }
 
-// serveDegraded runs the HTTP server with only the process-level gauges
-// registered (no Collector, since there is no authenticated session to poll)
-// so kubelet's liveness/readiness probes against /metrics keep succeeding —
-// a probe failure would restart the pod, and a restart re-runs main(), which
-// is exactly the retry this design avoids.
-func serveDegraded(logger *slog.Logger, listen string) {
-	serve(logger, listen)
-}
-
-func serve(logger *slog.Logger, listen string) {
+func serve(ctx context.Context, logger *slog.Logger, listen string) {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
 
@@ -136,9 +117,7 @@ func serve(logger *slog.Logger, listen string) {
 		}
 	}()
 
-	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	<-sigCtx.Done()
+	<-ctx.Done()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

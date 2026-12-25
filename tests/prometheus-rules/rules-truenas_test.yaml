@@ -555,9 +555,8 @@ tests:
                 method; a permission error means the exporter's user lost a role.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
-  # dial_ok is set once at process start and never retried (main.go), so
-  # this alert has no `for:` window — a single sample of 0 is already the
-  # whole story, not a blip to debounce.
+  # dial_ok does not drop on a transient failure to renew, so this alert has
+  # no `for:` window — a single sample of 0 is already the whole story.
   - interval: 1m
     name: exporter down and auth-failed are independent signals
     input_series:
@@ -583,7 +582,12 @@ tests:
               severity: critical
             exp_annotations:
               summary: "TrueNAS API-polling exporter never authenticated"
-              description: "truenas-prometheus-exporter's one, process-lifetime dial to the TrueNAS middleware failed or was rejected. It will not retry on its own — check the pod's logs for the reason, fix it (rotate kv/truenas-prometheus, not kv/truenas-csi), and redeploy."
+              description: >-
+                truenas-prometheus-exporter has no accepted login to the TrueNAS
+                middleware: the dial failed or the key was rejected. A rejected key
+                is never retried. Check the pod's logs for the reason; for a
+                rejection rotate kv/truenas-prometheus (not kv/truenas-csi) and
+                restart the pod.
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
   - interval: 1m
