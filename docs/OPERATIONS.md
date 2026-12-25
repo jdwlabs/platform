@@ -799,12 +799,16 @@ nothing from the request or the error text but the route name. The rules match
 only 404 and 410. The other lines a reader may meet:
 
 - A primary that LiteLLM is cooling down after an error prints nothing, so a
-  dead primary shows one line per cooldown, not one per request.
+  dead primary shows one line per cooldown, not one per request. The exception
+  is a streamed `/v1/messages` or `/v1/responses` request: a fallback that fails
+  during the cooldown is printed under the primary's route name. If that failure
+  is a 404 or 410, `LiteLLMPrimaryModelGone` names a primary that is not gone.
 - An error after a streamed reply has started can print `status=none` under a
   fallback's name. It is not reported.
 - A request refused before routing, such as for an unknown model, prints
-  nothing unless the caller sends its own `metadata.model_group`. That value is
-  then printed with status 400, limited to 64 safe characters.
+  nothing unless the caller sends its own `model_group` in `metadata` or
+  `litellm_metadata`. That value is then printed with status 400, limited to 64
+  safe characters.
 
 A dead fallback on a provider other than NVIDIA NIM is still not reported while
 something answers. A model retired under two routes can be reported once for
