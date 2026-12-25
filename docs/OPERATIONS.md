@@ -585,7 +585,8 @@ This reads low for a pod's first requests; the alert's own count does not.
   limits the rate yet, so keep watching.
 - `200`s rising with it: a guess may have worked. Find the targeted account in
   the `usersrole` log (or `identity-service`, once it serves sign-in) and reset
-  its password.
+  its password. A token the attacker already holds keeps working for up to two
+  hours after the reset.
 
 Those logs name who tried to sign in. Read them on screen only: do not copy
 lines or addresses into chat, tickets, PRs or AI tools.
