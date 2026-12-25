@@ -1,0 +1,51 @@
+# Records a request to open an admin page on the internet for a while. This run
+# does nothing itself: it has no cluster access and no secrets. A controller in
+# the cluster reads successful, owner-approved runs and reads the request from
+# the run name, so the name's format is an interface.
+name: Admin page access
+run-name: >-
+  ${{ inputs.close_all && 'admin-page close-all' || format('admin-page open {0} {1}m', inputs.page, inputs.minutes) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      page:
+        description: Page to open (ignored for close all)
+        type: choice
+        required: true
+        default: grafana
+        options:
+          - grafana
+          - grafana-trial
+          - argocd
+          - vault
+          - longhorn
+          - headlamp
+      minutes:
+        description: Minutes it stays open
+        type: choice
+        required: true
+        default: '30'
+        options:
+          - '30'
+          - '60'
+          - '120'
+      close_all:
+        description: Close all open pages now
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  # Exactly one job: the controller reads its completion time as the approval
+  # time, and ignores a run with any other number of jobs.
+  record:
+    runs-on: ubuntu-latest
+    environment: admin-page-access
+    timeout-minutes: 5
+    steps:
+      - name: Record the request
+        env:
+          REQUEST: ${{ inputs.close_all && 'close all pages' || format('open {0} for {1} minutes', inputs.page, inputs.minutes) }}
+        run: echo "Approved - ${REQUEST}" >> "$GITHUB_STEP_SUMMARY"
