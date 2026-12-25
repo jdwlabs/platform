@@ -287,6 +287,16 @@ cases:
       tenant: jdwlabs
     receivers: ['discord']
 
+  # Pinned apart from the generic info case: these refusals must reach a person
+  # without reaching the agent, which would read logs naming who signed in.
+  - name: refused sign-ins reach the chat channel and not the agent
+    labels:
+      alertname: JdwlabsSignInRefusalsHigh
+      severity: info
+      tenant: jdwlabs
+      namespace: jdwlabs-prd
+    receivers: ['discord']
+
   - name: dotablaze-tech info reaches the tenant route only
     labels:
       alertname: DotablazeTechDeploymentUpdated

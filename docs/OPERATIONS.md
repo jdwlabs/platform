@@ -566,6 +566,30 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 | `CNPGWALArchiveStale` / `CNPGWALArchiveFailing` / `CNPGWALVolumeUsageHigh` | Staged for WAL archiving with the barman-cloud plugin and inert until a cluster has it attached (§3, Backups). Stale: no segment archived from the primary for 15m, so point-in-time recovery stops at the last one. Failing: archive attempts have been failing for 15m; read the plugin sidecar's log and check the ObjectStore's credentials and space. Volume: pg_wal is over 70% of the data volume, usually a stuck archive or an inactive slot (`CNPGReplicationSlotInactive`). |
 | A pod reports `Read-only file system` while every layer above the kernel looks healthy | The filesystem is latched read-only without `/proc/mounts` ever changing: since Linux 6.12 ext4's error handler sets an internal emergency-RO bit instead of `SB_RDONLY`, so `node_filesystem_readonly` stays 0, the `VolumeAttachment` stays `true`, and the CSI node pod logs nothing. The evidence is in the node's kernel ring buffer only. Query it in Loki: `{job="integrations/talos/kernel", node="<node>"} \|~ "(?i)ext4-fs error"`. `NodeKernelFilesystemFault` fires on this within a minute, but only for a node that ships its kernel log (see "Node kernel logs" in §8); check the node is sending before trusting the absence. **Not the Minecraft world volume:** copy the world off first and never delete that pod, see [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only). For anything else, recovery is a remount, which in practice means deleting the pod (and, if the journal aborted, detaching/reattaching the volume). |
 
+### Refused sign-ins in production (`JdwlabsSignInRefusalsHigh`)
+
+More than 20 sign-ins refused (`401` or `429`) on `/auth/authenticate` in
+`jdwlabs-prd` within an hour. Normal is a handful a day at most; one person
+mistyping does not get near 20. It goes to Discord only.
+
+Look, without reading any logs:
+
+```
+sum by (job, status) (increase(http_server_requests_seconds_count{namespace="jdwlabs-prd", uri="/auth/authenticate"}[10m]))
+```
+
+This reads low for a pod's first requests; the alert's own count does not.
+
+- Flat again: it has stopped. Note the time and size.
+- Still climbing with no `200`: someone is guessing and not getting in. Nothing
+  limits the rate yet, so keep watching.
+- `200`s rising with it: a guess may have worked. Find the targeted account in
+  the `usersrole` log (or `identity-service`, once it serves sign-in) and reset
+  its password.
+
+Those logs name who tried to sign in. Read them on screen only: do not copy
+lines or addresses into chat, tickets, PRs or AI tools.
+
 ## 6. Non-interactive / CI mode
 
 Two non-interactive paths exist, for two different jobs. `--non-interactive`
