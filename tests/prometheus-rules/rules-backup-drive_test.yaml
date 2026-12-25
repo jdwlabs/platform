@@ -27,20 +27,20 @@ tests:
 
   # Low, but still above the threshold.
   - interval: 5m
-    name: 1.5 GiB free is silent
+    name: 6.5 GiB free is silent
     input_series:
       - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
-        values: '1610612736+0x72'
+        values: '6979321856+0x72'
     alert_rule_test:
       - eval_time: 5h
         alertname: BackupDriveSpaceLow
         exp_alerts: []
 
   - interval: 5m
-    name: under 1 GiB free pages and survives a failed read
+    name: under 6 GiB free pages and survives a failed read
     input_series:
       - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
-        values: '805306368+0x72 _x240'
+        values: '5905580032+0x72 _x240'
     alert_rule_test:
       - eval_time: 1h
         alertname: BackupDriveSpaceLow
@@ -50,8 +50,8 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive has 768MiB free"
-              description: "Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
+              summary: "The backup Drive has 5.5GiB free"
+              description: "Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       # No sample since 6h: the last reading still counts.
       - eval_time: 18h
@@ -62,17 +62,17 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive has 768MiB free"
-              description: "Under 1 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
+              summary: "The backup Drive has 5.5GiB free"
+              description: "Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
-  # 8 GiB less 1 GiB a day: at day 4 there is 4 GiB, four days from full, while
-  # still above the low-space threshold.
+  # 10.5 GiB less 1 GiB a day: at day 4 there is 6.5 GiB, six and a half days
+  # from full, while still above the low-space threshold.
   - interval: 5m
     name: a steady fall warns before the space threshold
     input_series:
       - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
-        values: '8589934592-3728270x1440'
+        values: '11274289152-3728270x1440'
     alert_rule_test:
       - eval_time: 2d
         alertname: BackupDriveFillingUp
@@ -88,7 +88,7 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive is on course to fill in 4d 0h 0m 0s"
+              summary: "The backup Drive is on course to fill in 6d 12h 0m 0s"
               description: "At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be full within 7 days."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
