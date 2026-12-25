@@ -129,6 +129,10 @@ tests:
         values: '0+100x120'
       - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="GET", uri="/api/users", status="401"}'
         values: '_x90 500+100x20'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="POST", uri="/api/users", status="401"}'
+        values: '_x90 500+100x20'
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-a", method="GET", uri="/auth/authenticate", status="401"}'
+        values: '_x90 500+100x20'
     alert_rule_test:
       - eval_time: 100m
         alertname: JdwlabsSignInRefusalsHigh
@@ -146,6 +150,21 @@ tests:
         alertname: JdwlabsSignInRefusalsHigh
         exp_alerts: []
       - eval_time: 95m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+
+  # Its last samples are still inside the hour, so without the check for an
+  # older sample they would count in full as a new burst.
+  - name: a removed pod's old count stays quiet
+    interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{namespace="jdwlabs-prd", job="jdwlabs-usersrole-prd", pod="usersrole-gone", method="POST", uri="/auth/authenticate", status="401"}'
+        values: '500x90 stale'
+    alert_rule_test:
+      - eval_time: 100m
+        alertname: JdwlabsSignInRefusalsHigh
+        exp_alerts: []
+      - eval_time: 149m
         alertname: JdwlabsSignInRefusalsHigh
         exp_alerts: []
 
