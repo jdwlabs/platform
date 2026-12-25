@@ -581,7 +581,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
-              summary: "TrueNAS API-polling exporter never authenticated"
+              summary: "TrueNAS API-polling exporter has no accepted login"
               description: >-
                 truenas-prometheus-exporter has no accepted login to the TrueNAS
                 middleware: the dial failed or the key was rejected. A rejected key
