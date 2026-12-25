@@ -136,6 +136,22 @@ jobs:
       - name: Check and unit-test PrometheusRules
         run: tests/prometheus-rules/run.sh
 
+  # promtool cannot parse LogQL, and a ruler rule that matches nothing fails by
+  # staying silent, so these are evaluated in a real Loki against captured lines.
+  loki-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install dependencies
+        run: pip install -r tools/requirements.txt
+      - name: Evaluate the Loki rules against their fixtures
+        run: bash tests/loki-rules/run.sh
+
   # Rule syntax and alert delivery are different failures. promtool proves an
   # alert compiles; it cannot see a route tree that delivers that alert to the
   # wrong receiver, to none at all, or a 'null' route ordered below the routes
