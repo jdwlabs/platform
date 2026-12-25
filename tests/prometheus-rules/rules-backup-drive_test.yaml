@@ -25,9 +25,9 @@ tests:
         alertname: BackupDriveQuotaStale
         exp_alerts: []
 
-  # What full retention leaves of the account in normal running.
+  # Low, but still above the threshold.
   - interval: 5m
-    name: normal occupancy is silent
+    name: 1.5 GiB free is silent
     input_series:
       - series: 'backup_drive_free_bytes{backup_job="postgres-backup"}'
         values: '1610612736+0x72'

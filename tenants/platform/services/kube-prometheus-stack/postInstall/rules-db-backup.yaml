@@ -158,11 +158,10 @@ spec:
     # its 6h schedule, so one failed read does not resolve a low-space alert.
     - name: backup-drive-space
       rules:
-        # Full retention of the ~442 MB prd and ~58 MB LiteLLM dumps holds
-        # about 13 GiB of a 15 GiB account, so normal free space is under
-        # 2 GiB and a higher threshold would never clear. One run of both
-        # dumps is about 0.5 GiB: 1 GiB is two runs, some 12h of uploads if
-        # expiry stops.
+        # Three days of the ~450 MB prd and ~58 MB LiteLLM dumps hold about
+        # 6 GiB of a 15 GiB account, so normal free space is near 9 GiB. One
+        # run of both dumps is about 0.5 GiB: 1 GiB is two runs, some 12h of
+        # uploads if expiry stops.
         - alert: BackupDriveSpaceLow
           expr: |
             last_over_time((max by (backup_job) (backup_drive_free_bytes{backup_job="postgres-backup"}))[13h:5m]) < 1024 * 1024 * 1024
@@ -177,10 +176,12 @@ spec:
               backup jobs fail and cannot recover on their own.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
-        # Seconds until free space reaches zero at the past week's rate. The
-        # horizon matches the dumps' 7d retention. The offset clause holds it
-        # off until there are three days of readings, as a slope over a few
-        # hours extrapolates noise.
+        # Seconds until free space reaches zero at the past week's rate. If
+        # expiry stops, 9 GiB lasts between four and five days, and this fires
+        # about three days in. A large gain in free space during the past week
+        # hides the fall, which leaves only the low-space alert above. The
+        # offset clause holds it off until there are three days of readings,
+        # as a slope over a few hours extrapolates noise.
         - alert: BackupDriveFillingUp
           expr: |
             (
