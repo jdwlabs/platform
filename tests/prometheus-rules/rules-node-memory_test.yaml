@@ -1,0 +1,58 @@
+rule_files:
+  - rules/node-memory-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: names a node that keeps faulting, not its healthy or hypervisor peers
+    interval: 1m
+    input_series:
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100"}'
+        values: '0+300x30 9000+12000x90 1089000+300x60'
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.2:9100"}'
+        values: '0+1500x180'
+      - series: 'node_vmstat_pgmajfault{job="pve-node", instance="10.0.0.3:9100"}'
+        values: '0+12000x180'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1"}'
+        values: '1x180'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.2:9100", nodename="w2"}'
+        values: '1x180'
+      - series: 'node_uname_info{job="pve-node", instance="10.0.0.3:9100", nodename="pve1"}'
+        values: '1x180'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: NodePageCacheThrashing
+        exp_alerts: []
+      - eval_time: 110m
+        alertname: NodePageCacheThrashing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: node-exporter
+              instance: 10.0.0.1:9100
+              nodename: w1
+            exp_annotations:
+              summary: "w1 keeps re-reading its programs from disk"
+              description: "w1 has had 200 major page faults per second for 45m. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+      - eval_time: 150m
+        alertname: NodePageCacheThrashing
+        exp_alerts: []
+
+  - name: ignores a burst of the length an image pull causes
+    interval: 1m
+    input_series:
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100"}'
+        values: '0+300x30 9000+36000x25 909000+300x90'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1"}'
+        values: '1x150'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: NodePageCacheThrashing
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: NodePageCacheThrashing
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: NodePageCacheThrashing
+        exp_alerts: []
