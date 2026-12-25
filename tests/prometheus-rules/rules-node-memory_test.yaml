@@ -8,34 +8,33 @@ tests:
     interval: 1m
     input_series:
       - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100"}'
-        values: '0+300x30 9000+12000x90 1089000+300x60'
+        values: '0+300x30 9000+12000x110 1329000+300x60'
       - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.2:9100"}'
-        values: '0+1500x180'
+        values: '0+1500x200'
       - series: 'node_vmstat_pgmajfault{job="pve-node", instance="10.0.0.3:9100"}'
-        values: '0+12000x180'
+        values: '0+12000x200'
       - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1"}'
-        values: '1x180'
+        values: '1x200'
       - series: 'node_uname_info{job="node-exporter", instance="10.0.0.2:9100", nodename="w2"}'
-        values: '1x180'
+        values: '1x200'
       - series: 'node_uname_info{job="pve-node", instance="10.0.0.3:9100", nodename="pve1"}'
-        values: '1x180'
+        values: '1x200'
     alert_rule_test:
-      - eval_time: 60m
+      - eval_time: 85m
         alertname: NodePageCacheThrashing
         exp_alerts: []
-      - eval_time: 110m
+      - eval_time: 125m
         alertname: NodePageCacheThrashing
         exp_alerts:
           - exp_labels:
               severity: warning
-              job: node-exporter
               instance: 10.0.0.1:9100
               nodename: w1
             exp_annotations:
               summary: "w1 keeps re-reading its programs from disk"
-              description: "w1 has had 200 major page faults per second for 45m. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
+              description: "w1 has had 200 major page faults per second for an hour. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
-      - eval_time: 150m
+      - eval_time: 170m
         alertname: NodePageCacheThrashing
         exp_alerts: []
 
@@ -43,16 +42,50 @@ tests:
     interval: 1m
     input_series:
       - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100"}'
-        values: '0+300x30 9000+36000x25 909000+300x90'
+        values: '0+300x30 9000+36000x37 1341000+300x90'
       - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1"}'
         values: '1x150'
     alert_rule_test:
-      - eval_time: 55m
+      - eval_time: 66m
         alertname: NodePageCacheThrashing
         exp_alerts: []
-      - eval_time: 75m
+      - eval_time: 82m
         alertname: NodePageCacheThrashing
         exp_alerts: []
       - eval_time: 100m
         alertname: NodePageCacheThrashing
         exp_alerts: []
+
+  - name: a missed scrape does not clear it
+    interval: 1m
+    input_series:
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100"}'
+        values: '0+12000x89 stale _x3 1128000+12000x60'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1"}'
+        values: '1x89 stale _x3 1x60'
+    # 30m after the gap: a restarted `for:` could not fire again before 150m.
+    alert_rule_test: &firing
+      - eval_time: 120m
+        alertname: NodePageCacheThrashing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: 10.0.0.1:9100
+              nodename: w1
+            exp_annotations:
+              summary: "w1 keeps re-reading its programs from disk"
+              description: "w1 has had 200 major page faults per second for an hour. It is short of page cache and can stall under the next burst of load, taking its pods' health checks with it."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - name: replacing the exporter pod does not clear it
+    interval: 1m
+    input_series:
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100", pod="old"}'
+        values: '0+12000x89 stale'
+      - series: 'node_vmstat_pgmajfault{job="node-exporter", instance="10.0.0.1:9100", pod="new"}'
+        values: '_x90 1092000+12000x60'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1", pod="old"}'
+        values: '1x89 stale'
+      - series: 'node_uname_info{job="node-exporter", instance="10.0.0.1:9100", nodename="w1", pod="new"}'
+        values: '_x90 1x60'
+    alert_rule_test: *firing
