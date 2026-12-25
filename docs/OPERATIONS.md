@@ -775,6 +775,15 @@ The ruler's rule store keys tenants by *directory*: files sitting directly in
 the watch folder are ignored, not loaded into a default org. The sidecar mounts
 at `/rules/platform` precisely so that directory is the org name.
 
+`LiteLLMModelRetired` and `LiteLLMModelNotFound` (`rules-litellm.yaml`) name an
+AI model, or the LiteLLM route to it, that its provider answers with HTTP 410 or
+404. A dead primary stays silent while a fallback answers. The 410 notice can
+also fire for a dead middle fallback while requests still succeed.
+Both match NVIDIA NIM's wording only. Replace the model in
+`tenants/platform/services/litellm/values.yaml`. Test the replacement with a
+real request first: a model can be in the provider's public list and still
+answer 404.
+
 **Prometheus alert routes:** the Discord receiver reads `kv/alertmanager`
 `discord_webhook_url`; the config is the `alertmanager-config` **Secret**,
 rendered by the ExternalSecret of the same name — there is no ConfigMap to
