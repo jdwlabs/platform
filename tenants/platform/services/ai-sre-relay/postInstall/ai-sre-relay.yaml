@@ -32,7 +32,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: relay
-          image: jdwlabs/ai-sre-relay:1.3.10@sha256:9357840c00dd3793dd279575fa9db7db39b13ee8633e040228614a699e0bab68
+          image: jdwlabs/ai-sre-relay:1.3.11@sha256:be9ecd0c5e2d1c1fa6c1c3091a5ebb09a79bd279dda39d77e4f27ef4a36d8b16
           ports:
             - {name: http, containerPort: 8080}
           envFrom:
