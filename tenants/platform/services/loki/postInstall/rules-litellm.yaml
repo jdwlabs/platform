@@ -62,8 +62,8 @@ data:
           # the route's primary. The two "unless" branches are the lines behind
           # the notices above, so a route they already name is not named twice.
           # Providers whose errors those notices cannot read are still reported
-          # here. A request for a model the gateway does not have is refused
-          # before routing and prints no line.
+          # here. A request refused before routing prints nothing, or status 400
+          # if it names a model_group of its own, which this does not match.
           - alert: LiteLLMPrimaryModelGone
             expr: |
               (
