@@ -433,8 +433,10 @@ error when evicting pods/"platform-litellm-db-cluster-1" -n "ai-sre":
 ```
 
 Waiting longer does not help. Delete the pod directly instead — a delete is not
-an eviction, so it is not checked against the PDB, and the grace period still
-gives Postgres a clean checkpoint and shutdown, so no crash recovery is needed
+an eviction, so it is not checked against the PDB, and the pod keeps its own
+grace period, so Postgres can shut down cleanly. Do not pass `--grace-period`:
+the operator may wait 180 seconds for clients to disconnect before it stops
+Postgres, and a shorter limit kills it mid-shutdown, which means crash recovery
 on the way back up.
 
 If the Minecraft server runs on that node, read its row in §9.2 before
@@ -462,7 +464,7 @@ kubectl get pods -A -l cnpg.io/podRole=instance \
 # 3. Shut down gracefully each listed pod whose cluster shows 1 for both counts. The
 #    node stays cordoned from step 1, so it goes Pending rather than
 #    rescheduling onto a node about to reboot.
-kubectl delete pod -n <namespace> <pod> --grace-period=60
+kubectl delete pod -n <namespace> <pod>
 
 # 4. Confirm they are gone before touching the host.
 kubectl get pods -A --field-selector spec.nodeName=<node> | grep -v Completed
