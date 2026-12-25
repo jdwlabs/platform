@@ -29,6 +29,11 @@ func TestReleaseRefusesACommitThatIsNotOnMain(t *testing.T) {
 		t.Fatal(err)
 	}
 	steps := wf.Jobs["build-and-push"].Steps
+	for _, step := range steps {
+		if strings.Contains(step.Run, "${{") {
+			t.Errorf("expression pasted into a shell script, pass it through env:\n%s", step.Run)
+		}
+	}
 	// Second step: after the checkout, before anything is built or signed in to.
 	if len(steps) < 2 || !strings.Contains(steps[1].Run, "merge-base --is-ancestor") {
 		t.Fatal("no guard straight after the checkout")
@@ -41,7 +46,7 @@ func TestReleaseRefusesACommitThatIsNotOnMain(t *testing.T) {
 	git := func(in string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t",
-			"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
+			"-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)...)
 		cmd.Dir = in
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -57,6 +62,9 @@ func TestReleaseRefusesACommitThatIsNotOnMain(t *testing.T) {
 	git(origin, "checkout", "-q", "-b", "side")
 	git(origin, "commit", "-q", "--allow-empty", "-m", "unreviewed")
 	unreviewed := git(origin, "rev-parse", "HEAD")
+	// Git prefers a tag to a branch of the same name, and anyone who can push
+	// can create one.
+	git(origin, "tag", "main", unreviewed)
 	git(dir, "clone", "-q", "origin", "work")
 
 	for sha, allowed := range map[string]bool{merged: true, unreviewed: false} {
