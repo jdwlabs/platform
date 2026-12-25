@@ -244,7 +244,12 @@ serves reads.
 `pg_dumpall` every 6 hours, gzipped and copied to Google Drive, kept for 3 days.
 The newest four dumps of a plausible size are kept whatever their age, and only
 a run that has just verified its own upload deletes anything, so an outage of
-the job never costs the last good backups. Only names in the `<stamp>` form
+the job never costs the last good backups. A run never deletes the dump it has
+just uploaded. A dump stamped later than the current time takes none of the four
+places and is not deleted while its stamp is ahead: the `upload` container logs
+`WARN: <name> is stamped in the future`. Check it and the clock of the node that
+made it, then remove or rename it by hand; once its stamp is in the past it
+counts, and expires, like any other. Only names in the `<stamp>` form
 below are counted or deleted; remove any other copy by hand. There is no WAL
 archive, no base backup, and no point-in-time recovery: a restore brings a
 cluster back to the moment of the dump it is made from, so up to 6 hours of

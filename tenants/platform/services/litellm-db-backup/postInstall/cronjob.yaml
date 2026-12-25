@@ -152,19 +152,26 @@ spec:
                     "$NAME" "$REMOTE_BYTES" "$(date +%s)" > /result/verified
                   expire() {
                     cutoff="$(date -u -d "@$(($(date +%s) - KEEP_DAYS * 86400))" +%Y%m%dT%H%M%SZ)" || return 1
+                    now="$(date -u +%Y%m%dT%H%M%SZ)" || return 1
                     dumps="$(rclone lsf gdrive:postgres-backups/litellm --files-only --max-depth 1 \
                       --include 'litellm-*.sql.gz' --format sp --separator ';' \
                       | grep -E '^[0-9]+;litellm-[0-9]{8}T[0-9]{6}Z\.sql\.gz$')" || return 1
                     case "$dumps" in *";$NAME"*) ;; *) return 1 ;; esac
                     old="$(printf '%s\n' "$dumps" \
                       | awk -F';' -v cutoff="litellm-$cutoff" '$2 < cutoff { print $2 }')" || return 1
+                    ahead="$(printf '%s\n' "$dumps" \
+                      | awk -F';' -v now="litellm-$now.sql.gz" '$2 > now { print $2 }')" || return 1
+                    for n in $ahead; do
+                      echo "WARN: $n is stamped in the future: not counted, never deleted" >&2
+                    done
                     keep="$(printf '%s\n' "$dumps" \
-                      | awk -F';' -v min="$MIN_BYTES" '$1 + 0 >= min + 0 { print $2 }' \
+                      | awk -F';' -v min="$MIN_BYTES" -v now="litellm-$now.sql.gz" \
+                          '$1 + 0 >= min + 0 && $2 <= now { print $2 }' \
                       | sort -r | sed -n "1,${KEEP_NEWEST}p" | tr '\n' ' ')" || return 1
                     [ -n "$keep" ] || return 1
                     rc=0
                     for n in $old; do
-                      case " $keep" in *" $n "*) continue ;; esac
+                      case " $keep$NAME " in *" $n "*) continue ;; esac
                       if rclone deletefile "gdrive:postgres-backups/litellm/$n" --drive-use-trash=false; then
                         echo "expired $n"
                       else
