@@ -78,6 +78,28 @@ spec:
               ready standby replicas, putting the cluster at risk if another
               instance fails.
             runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGClusterHAWarning.md"
+    # Only two workers may hold prd instances, so two on one node is normal and
+    # the chart's own threshold (more than one) would never clear. All three on
+    # one node is what a drain leaves behind, and nothing spreads them again by
+    # itself. The inner aggregation keeps a kube-state-metrics rollover, when
+    # each pod is briefly reported twice, from doubling the count.
+    - name: cnpg-placement-postgresql-cluster-prd
+      rules:
+        - alert: CNPGClusterInstancesOnSameNode
+          expr: |
+            count by (node) (max by (node, pod) (kube_pod_info{namespace="database", pod=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$", node!=""})) > 2
+          for: 30m
+          labels:
+            severity: warning
+            namespace: database
+            cnpg_cluster: platform-postgresql-cluster-prd
+          annotations:
+            summary: "All prd PostgreSQL instances are on {{ $labels.node }}"
+            description: >-
+              {{ $value }} instances of platform-postgresql-cluster-prd share node {{ $labels.node }}, so losing
+              it stops the database. Expected while the other large worker is drained or down. Once that worker
+              is back, delete one replica pod (never the primary) and it is placed there with its volume.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#3-postgresql-operations"
     # An inactive slot pins WAL until its consumer returns. On 2026-11-06 the
     # slot of a dead prd replica did so for ~34h until the volume filled and
     # prd stopped taking writes; the cluster's max_slot_wal_keep_size now
