@@ -505,6 +505,25 @@ spec:
               method; a permission error means the exporter's user lost a role.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
+        # Every collector failing at once is the whole session or NAS going, not
+        # one method, and a warning only reaches the relay. Gated on up so that a
+        # dead pod stays TrueNASPrometheusExporterDown's to report.
+        - alert: TrueNASExporterAllCollectorsFailing
+          expr: |
+            max(truenas_exporter_collector_success) == 0
+              and on () up{job="truenas-prometheus-exporter"} == 1
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "TrueNAS exporter cannot read anything from the NAS"
+            description: >-
+              truenas-prometheus-exporter is up, but every call to the TrueNAS
+              middleware has failed for 15m, so pool, capacity, temperature and
+              SMART alerting are all blind. The pod's log names the error.
+              Check that the NAS is up before restarting anything.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
         # The dead-man's switch for this exporter, mirroring
         # TrueNASGraphiteExporterDown's role for the push pipeline.
         - alert: TrueNASPrometheusExporterDown

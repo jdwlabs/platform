@@ -586,6 +586,91 @@ tests:
               description: "truenas-prometheus-exporter's one, process-lifetime dial to the TrueNAS middleware failed or was rejected. It will not retry on its own — check the pod's logs for the reason, fix it (rotate kv/truenas-prometheus, not kv/truenas-csi), and redeploy."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
+  - interval: 1m
+    name: every collector failing with the exporter up is critical after 15m
+    input_series:
+      - series: 'up{job="truenas-prometheus-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_exporter_collector_success{collector="pool_state"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="dataset_capacity"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="disk_temperature"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="alerts"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: TrueNASExporterAllCollectorsFailing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: TrueNASExporterAllCollectorsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "TrueNAS exporter cannot read anything from the NAS"
+              description: >-
+                truenas-prometheus-exporter is up, but every call to the TrueNAS
+                middleware has failed for 15m, so pool, capacity, temperature and
+                SMART alerting are all blind. The pod's log names the error.
+                Check that the NAS is up before restarting anything.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: one collector still working keeps the all-collectors alert quiet
+    input_series:
+      - series: 'up{job="truenas-prometheus-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_exporter_collector_success{collector="pool_state"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="dataset_capacity"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="disk_temperature"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="alerts"}'
+        values: '1+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASExporterAllCollectorsFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: an exporter that is down does not fire the all-collectors alert
+    input_series:
+      - series: 'up{job="truenas-prometheus-exporter"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="pool_state"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="dataset_capacity"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="disk_temperature"}'
+        values: '0+0x30'
+      - series: 'truenas_exporter_collector_success{collector="alerts"}'
+        values: '0+0x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASExporterAllCollectorsFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: a recovery inside 15m does not page
+    input_series:
+      - series: 'up{job="truenas-prometheus-exporter"}'
+        values: '1+0x30'
+      - series: 'truenas_exporter_collector_success{collector="pool_state"}'
+        values: '0+0x10 1+0x20'
+      - series: 'truenas_exporter_collector_success{collector="dataset_capacity"}'
+        values: '0+0x10 1+0x20'
+      - series: 'truenas_exporter_collector_success{collector="disk_temperature"}'
+        values: '0+0x10 1+0x20'
+      - series: 'truenas_exporter_collector_success{collector="alerts"}'
+        values: '0+0x10 1+0x20'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: TrueNASExporterAllCollectorsFailing
+        exp_alerts: []
+
   # A critical VolumeStatus on a pool that is still ONLINE: no pool rule
   # fires, so this one must, once and as critical.
   - interval: 1m
