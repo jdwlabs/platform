@@ -40,6 +40,8 @@ spec:
           # would read as zero. A series with no sample just before the window
           # therefore counts in full. The cost: after a scrape gap over 10m, an
           # old counter can be counted in full for as long as the gap lasted.
+          # And if a new series resets within its first hour, only the larger of
+          # its two parts counts, so a burst split by that restart reads low.
           #
           # An hour-long window, not minutes: a burst crosses the count just as
           # fast, and slow guessing still adds up.
