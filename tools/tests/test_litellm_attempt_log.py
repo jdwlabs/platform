@@ -109,6 +109,41 @@ class TestOnceForARequest(AttemptLogHarness):
         self.assertEqual(await self.printed(_failure(400, None)), "")
 
 
+class TestOtherEndpoints(AttemptLogHarness):
+    async def test_route_name_under_litellm_metadata(self):
+        # The shape of a /v1/messages or /v1/responses failure.
+        kwargs = _failure(404, None)
+        kwargs["litellm_params"] = {
+            "metadata": None,
+            "litellm_metadata": {"model_group": "pr-reviewer"},
+        }
+        self.assertEqual(
+            await self.printed(kwargs),
+            "litellm_attempt_failed status=404 model_group=pr-reviewer\n",
+        )
+
+    async def test_a_caller_cannot_rename_the_route(self):
+        kwargs = _failure(404)
+        kwargs["litellm_params"]["litellm_metadata"] = {"model_group": "forged"}
+        self.assertEqual(
+            await self.printed(kwargs),
+            "litellm_attempt_failed status=404 model_group=pr-reviewer\n",
+        )
+
+
+class TestCooldown(AttemptLogHarness):
+    async def test_a_cooling_primary_names_no_route(self):
+        class RouterRateLimitError(ValueError):
+            pass
+
+        kwargs = _failure(None, "pr-reviewer-fb1")
+        kwargs["exception"] = RouterRateLimitError("no deployments available")
+        self.assertEqual(await self.printed(kwargs), "")
+        # A streaming request calls the hook again for the fallback itself.
+        kwargs["exception"] = ProviderError(404)
+        self.assertEqual(await self.printed(kwargs), "")
+
+
 class TestNeverRaises(AttemptLogHarness):
     async def test_malformed_input(self):
         class Explodes:
