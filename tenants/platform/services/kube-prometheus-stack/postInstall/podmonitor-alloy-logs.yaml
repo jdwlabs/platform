@@ -16,6 +16,9 @@ spec:
       relabelings:
         - sourceLabels: [__meta_kubernetes_pod_node_name]
           targetLabel: node
+          # The API server fills in this default; left out, the app never
+          # reports as in sync.
+          action: replace
       metricRelabelings:
         - sourceLabels: [__name__, component_id]
           regex: otelcol_exporter_loki_entries_processed;otelcol\.exporter\.loki\.talos_kernel
