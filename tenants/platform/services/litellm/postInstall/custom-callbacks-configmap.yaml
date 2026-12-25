@@ -37,6 +37,7 @@ metadata:
   namespace: ai-sre
 data:
   custom_callbacks.py: |
+    import re
     from typing import Literal, Optional
 
     import litellm
@@ -103,6 +104,14 @@ data:
     # not need more than this, and it bounds a single response's cost/latency
     # even against a model with a very large context window.
     MAX_OUTPUT_TOKENS_ABSOLUTE = 16000
+
+    # Marks a request's shared logging state once its line is printed. Without
+    # it a streaming request prints again for every retry and fallback, and each
+    # fallback's line would look like another dead primary to the alert rules.
+    ATTEMPT_LOGGED = "attempt_line_logged"
+    # A route name goes into a log line that alert rules read, so anything
+    # that could forge a second line or carry free text is replaced.
+    SAFE_MODEL_GROUP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}")
 
 
     class MaxTokensCeilingGuardrail(CustomLogger):
@@ -211,6 +220,31 @@ data:
                 data["max_tokens"] = ceiling
 
             return data
+
+        # LiteLLM logs nothing about a failed attempt that a fallback rescues,
+        # so this line is the only trace of a dead primary. Only a request's
+        # first failed attempt is printed: retries and fallbacks add no lines,
+        # which also bounds the volume during an outage. Nothing from the request or the error
+        # text may be printed here.
+        async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
+            try:
+                if kwargs.get(ATTEMPT_LOGGED):
+                    return
+                metadata = (kwargs.get("litellm_params") or {}).get("metadata") or {}
+                model_group = metadata.get("model_group")
+                if model_group is None:
+                    # Rejected before routing, such as an unknown model name,
+                    # so no provider was called.
+                    return
+                if not (isinstance(model_group, str) and SAFE_MODEL_GROUP.fullmatch(model_group)):
+                    model_group = "invalid"
+                kwargs[ATTEMPT_LOGGED] = True
+                status = getattr(kwargs.get("exception"), "status_code", None)
+                status = int(status) if isinstance(status, int) and 100 <= status <= 599 else "none"
+                print(f"litellm_attempt_failed status={status} model_group={model_group}", flush=True)
+            except Exception:
+                # Logging must never change the outcome of a request.
+                return
 
 
     guardrail_instance = MaxTokensCeilingGuardrail()
