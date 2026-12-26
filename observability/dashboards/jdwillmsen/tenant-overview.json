@@ -299,7 +299,7 @@
         "h": 8,
         "w": 16,
         "x": 0,
-        "y": 14
+        "y": 18
       },
       "fieldConfig": {
         "defaults": {
@@ -322,6 +322,201 @@
       ]
     },
     {
+      "id": 95,
+      "type": "stat",
+      "title": "Can players join",
+      "description": "The join probe says joinable and last succeeded under 3 minutes ago. Checks signaling from inside the network, not gameplay UDP or a login. Reads bad for about a minute at the nightly restart. Unknown means no evidence, which is not good.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "unknown",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "bad",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "good",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "fwb:join:ok{namespace=\"jdwillmsen-prd\"}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 96,
+      "type": "stat",
+      "title": "World data",
+      "description": "Bad on a lost chunk, reported corruption in the last 6h or a firing data-loss alert. Good only while the server console and a chunk count under 2h old both say so. Does not prove blocks or builds are right.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 8,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "unknown",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "bad",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "good",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "fwb:world:ok{namespace=\"jdwillmsen-prd\"}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
+      "id": 97,
+      "type": "stat",
+      "title": "Backup",
+      "description": "The newest world archive is within its age budget, not empty, quiesced and holds at least 98% of the most chunks seen. A verified archive, not a tested restore.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 16,
+        "y": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "unknown",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "bad",
+                  "color": "red",
+                  "index": 0
+                },
+                "1": {
+                  "text": "good",
+                  "color": "green",
+                  "index": 1
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "expr": "fwb:backup:ok{namespace=\"jdwillmsen-prd\"}",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ]
+    },
+    {
       "id": 10,
       "type": "stat",
       "title": "Server health",
@@ -333,7 +528,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 14
+        "y": 18
       },
       "fieldConfig": {
         "defaults": {
@@ -364,14 +559,17 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
-          "expr": "max(kube_pod_container_status_ready{namespace=\"jdwillmsen-prd\", container=\"jdwillmsen-minecraft-fwb-prd-minecraft-bedrock\"}) or vector(0)",
-          "refId": "A"
+          "expr": "max(kube_pod_container_status_ready{namespace=\"jdwillmsen-prd\", container=\"jdwillmsen-minecraft-fwb-prd-minecraft-bedrock\"})",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -379,7 +577,7 @@
       "id": 20,
       "type": "stat",
       "title": "Uptime (24h)",
-      "description": "Fraction of the last 24h the server container was Ready, per the kubelet readiness probe (mc-monitor status-bedrock, NetherNet with a RakNet fallback). Sampled at the 60s scrape, so a sub-minute blip can hide, and minutes with no pod count as down; the nightly restart and version-check restarts show up here as the small dips they are.",
+      "description": "Fraction of the last 24h the server container was Ready, per the kubelet readiness probe (mc-monitor status-bedrock, NetherNet with a RakNet fallback). Sampled at the 60s scrape, so a sub-minute blip can hide, and a minute with no reading is not counted as Ready, and 24h with none reads unknown; the nightly restart and version-check restarts show up here as the small dips they are.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -388,7 +586,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 18
+        "y": 22
       },
       "fieldConfig": {
         "defaults": {
@@ -412,14 +610,17 @@
                 "value": 0.99
               }
             ]
-          }
+          },
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
-          "expr": "avg_over_time((max(kube_pod_container_status_ready{namespace=\"jdwillmsen-prd\", container=\"jdwillmsen-minecraft-fwb-prd-minecraft-bedrock\"}) or vector(0))[24h:1m])",
-          "refId": "A"
+          "expr": "sum_over_time((max(kube_pod_container_status_ready{namespace=\"jdwillmsen-prd\", container=\"jdwillmsen-minecraft-fwb-prd-minecraft-bedrock\"}))[24h:1m]) / 1440",
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -436,7 +637,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 22
+        "y": 26
       },
       "fieldConfig": {
         "defaults": {
@@ -476,7 +677,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 22
+        "y": 26
       },
       "fieldConfig": {
         "defaults": {
@@ -505,7 +706,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 22
+        "y": 26
       },
       "options": {
         "textMode": "name",
@@ -539,7 +740,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 22
+        "y": 26
       },
       "fieldConfig": {
         "defaults": {
@@ -584,7 +785,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 26
+        "y": 30
       },
       "fieldConfig": {
         "defaults": {
@@ -614,7 +815,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 26
+        "y": 30
       },
       "fieldConfig": {
         "defaults": {
@@ -649,7 +850,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 33
+        "y": 37
       },
       "fieldConfig": {
         "defaults": {
@@ -679,7 +880,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 33
+        "y": 37
       },
       "options": {
         "orientation": "horizontal",
@@ -727,7 +928,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 40
+        "y": 44
       },
       "panels": []
     },
@@ -744,7 +945,7 @@
         "h": 8,
         "w": 16,
         "x": 0,
-        "y": 41
+        "y": 45
       },
       "fieldConfig": {
         "defaults": {
@@ -780,7 +981,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 41
+        "y": 45
       },
       "fieldConfig": {
         "defaults": {
@@ -827,7 +1028,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 41
+        "y": 45
       },
       "fieldConfig": {
         "defaults": {
@@ -872,7 +1073,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 45
+        "y": 49
       },
       "fieldConfig": {
         "defaults": {
@@ -918,7 +1119,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 45
+        "y": 49
       },
       "fieldConfig": {
         "defaults": {
@@ -965,7 +1166,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 49
+        "y": 53
       },
       "fieldConfig": {
         "defaults": {
@@ -1005,7 +1206,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 49
+        "y": 53
       },
       "fieldConfig": {
         "defaults": {
@@ -1045,7 +1246,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 56
+        "y": 60
       },
       "fieldConfig": {
         "defaults": {
@@ -1097,7 +1298,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 56
+        "y": 60
       },
       "fieldConfig": {
         "defaults": {
@@ -1145,7 +1346,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 63
+        "y": 67
       },
       "panels": []
     },
@@ -1162,7 +1363,7 @@
         "h": 4,
         "w": 5,
         "x": 0,
-        "y": 64
+        "y": 68
       },
       "fieldConfig": {
         "defaults": {
@@ -1191,14 +1392,17 @@
                 "value": null
               }
             ]
-          }
+          },
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
           "expr": "max(mc_joinprobe_joinable{job=\"jdwillmsen-minecraft-fwb-prd-join-probe\"})",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -1215,7 +1419,7 @@
         "h": 4,
         "w": 5,
         "x": 5,
-        "y": 64
+        "y": 68
       },
       "fieldConfig": {
         "defaults": {
@@ -1278,7 +1482,7 @@
         "h": 4,
         "w": 5,
         "x": 10,
-        "y": 64
+        "y": 68
       },
       "fieldConfig": {
         "defaults": {
@@ -1341,7 +1545,7 @@
         "h": 4,
         "w": 4,
         "x": 15,
-        "y": 64
+        "y": 68
       },
       "fieldConfig": {
         "defaults": {
@@ -1386,7 +1590,7 @@
         "h": 4,
         "w": 5,
         "x": 19,
-        "y": 64
+        "y": 68
       },
       "fieldConfig": {
         "defaults": {
@@ -1431,7 +1635,7 @@
         "h": 8,
         "w": 16,
         "x": 0,
-        "y": 68
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -1467,7 +1671,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 68
+        "y": 72
       },
       "fieldConfig": {
         "defaults": {
@@ -1492,7 +1696,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 76
+        "y": 80
       }
     },
     {
@@ -1508,7 +1712,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 77
+        "y": 81
       },
       "fieldConfig": {
         "defaults": {
@@ -1525,14 +1729,17 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
           "expr": "sum(mcmap_world_chunks_lost{namespace=\"jdwillmsen-prd\"})",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -1549,7 +1756,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 77
+        "y": 81
       },
       "fieldConfig": {
         "defaults": {
@@ -1579,14 +1786,17 @@
                 }
               }
             }
-          ]
+          ],
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
           "expr": "max(mc_console_bridge_world_corruption_detected{namespace=\"jdwillmsen-prd\"})",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -1603,7 +1813,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 77
+        "y": 81
       },
       "fieldConfig": {
         "defaults": {
@@ -1624,14 +1834,17 @@
                 "value": 7200
               }
             ]
-          }
+          },
+          "noValue": "unknown"
         },
         "overrides": []
       },
       "targets": [
         {
           "expr": "time() - max(mcmap_world_census_last_success_timestamp_seconds{namespace=\"jdwillmsen-prd\"} > 0)",
-          "refId": "A"
+          "refId": "A",
+          "instant": true,
+          "range": false
         }
       ]
     },
@@ -1648,7 +1861,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 77
+        "y": 81
       },
       "fieldConfig": {
         "defaults": {
@@ -1685,7 +1898,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 81
+        "y": 85
       },
       "fieldConfig": {
         "defaults": {
@@ -1723,7 +1936,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 81
+        "y": 85
       },
       "fieldConfig": {
         "defaults": {
@@ -1750,7 +1963,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 89
+        "y": 93
       }
     },
     {
@@ -1766,7 +1979,7 @@
         "h": 4,
         "w": 8,
         "x": 0,
-        "y": 90
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1811,7 +2024,7 @@
         "h": 4,
         "w": 8,
         "x": 8,
-        "y": 90
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1852,7 +2065,7 @@
         "h": 4,
         "w": 8,
         "x": 16,
-        "y": 90
+        "y": 94
       },
       "fieldConfig": {
         "defaults": {
@@ -1907,7 +2120,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 94
+        "y": 98
       },
       "options": {
         "orientation": "horizontal",
@@ -1945,7 +2158,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 94
+        "y": 98
       },
       "fieldConfig": {
         "defaults": {
@@ -1975,7 +2188,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 101
+        "y": 105
       },
       "fieldConfig": {
         "defaults": {
@@ -2009,7 +2222,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 101
+        "y": 105
       },
       "fieldConfig": {
         "defaults": {
@@ -2052,7 +2265,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 112
       },
       "panels": []
     },
@@ -2069,7 +2282,7 @@
         "h": 4,
         "w": 5,
         "x": 0,
-        "y": 109
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -2098,7 +2311,7 @@
         "h": 4,
         "w": 5,
         "x": 5,
-        "y": 109
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -2143,7 +2356,7 @@
         "h": 4,
         "w": 5,
         "x": 10,
-        "y": 109
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -2196,7 +2409,7 @@
         "h": 4,
         "w": 5,
         "x": 15,
-        "y": 109
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -2225,7 +2438,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 109
+        "y": 113
       },
       "fieldConfig": {
         "defaults": {
@@ -2278,7 +2491,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 113
+        "y": 117
       },
       "fieldConfig": {
         "defaults": {
@@ -2314,7 +2527,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 113
+        "y": 117
       },
       "fieldConfig": {
         "defaults": {
@@ -2344,7 +2557,7 @@
         "h": 7,
         "w": 12,
         "x": 0,
-        "y": 121
+        "y": 125
       },
       "fieldConfig": {
         "defaults": {
@@ -2379,7 +2592,7 @@
         "h": 7,
         "w": 12,
         "x": 12,
-        "y": 121
+        "y": 125
       },
       "fieldConfig": {
         "defaults": {
@@ -2421,7 +2634,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 128
+        "y": 132
       }
     },
     {
@@ -2437,7 +2650,7 @@
         "h": 8,
         "w": 8,
         "x": 0,
-        "y": 129
+        "y": 133
       },
       "targets": [
         {
@@ -2459,7 +2672,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 153
+        "y": 157
       },
       "options": {
         "orientation": "horizontal",
@@ -2505,7 +2718,7 @@
         "h": 8,
         "w": 8,
         "x": 8,
-        "y": 129
+        "y": 133
       },
       "options": {
         "orientation": "horizontal",
@@ -2546,7 +2759,7 @@
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 129
+        "y": 133
       },
       "options": {
         "orientation": "horizontal",
@@ -2587,7 +2800,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 137
+        "y": 141
       },
       "options": {
         "dedupStrategy": "exact",
@@ -2615,7 +2828,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 137
+        "y": 141
       },
       "targets": [
         {
@@ -2637,7 +2850,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 145
+        "y": 149
       },
       "fieldConfig": {
         "defaults": {
@@ -2667,7 +2880,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 145
+        "y": 149
       },
       "fieldConfig": {
         "defaults": {
@@ -2692,7 +2905,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 160
+        "y": 164
       }
     },
     {
@@ -2707,7 +2920,7 @@
         "h": 4,
         "w": 6,
         "x": 0,
-        "y": 161
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -2736,7 +2949,7 @@
         "h": 4,
         "w": 6,
         "x": 6,
-        "y": 161
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -2782,7 +2995,7 @@
         "h": 4,
         "w": 6,
         "x": 12,
-        "y": 161
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -2810,7 +3023,7 @@
         "h": 4,
         "w": 6,
         "x": 18,
-        "y": 161
+        "y": 165
       },
       "fieldConfig": {
         "defaults": {
@@ -2839,7 +3052,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 165
+        "y": 169
       },
       "fieldConfig": {
         "defaults": {
@@ -2874,7 +3087,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 165
+        "y": 169
       },
       "options": {
         "orientation": "horizontal",
@@ -2914,7 +3127,7 @@
         "h": 7,
         "w": 8,
         "x": 0,
-        "y": 173
+        "y": 177
       },
       "options": {
         "orientation": "horizontal",
@@ -2955,7 +3168,7 @@
         "h": 7,
         "w": 8,
         "x": 8,
-        "y": 173
+        "y": 177
       },
       "fieldConfig": {
         "defaults": {
@@ -2985,7 +3198,7 @@
         "h": 7,
         "w": 8,
         "x": 16,
-        "y": 173
+        "y": 177
       },
       "options": {
         "showTime": true,
@@ -3011,7 +3224,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 180
+        "y": 184
       },
       "targets": [
         {
