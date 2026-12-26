@@ -490,3 +490,18 @@ func TestSession_KeepAliveFitsTheNASIdleLimit(t *testing.T) {
 			s.keepAliveEvery+dialTimeout, nasIdleLimit)
 	}
 }
+
+func TestSession_LaterCallsReportWhyTheConnectionWasLost(t *testing.T) {
+	n := newFakeNAS(t)
+	s, _ := newTestSession(t, n)
+	s.Maintain(context.Background())
+	n.reboot()
+
+	first := s.Call(context.Background(), "core.ping", nil, nil)
+	if !errors.Is(first, truenas.ErrConnectionLost) {
+		t.Fatalf("ping on a dropped connection: %v", first)
+	}
+	if err := call(s); err == nil || !strings.Contains(err.Error(), first.Error()) {
+		t.Fatalf("later call = %v, want it to carry the cause %q", err, first)
+	}
+}
