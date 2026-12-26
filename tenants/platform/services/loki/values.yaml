@@ -190,6 +190,14 @@ loki:
       - selector: '{job="integrations/kubernetes/eventhandler"}'
         priority: 1
         period: 48h
+      # Web access and production sign-in logs outlive the default so a break-in
+      # noticed late can still be traced.
+      - selector: '{namespace="nginx-gateway", container="nginx"}'
+        priority: 2
+        period: 90d
+      - selector: '{namespace="jdwlabs-prd", container=~"usersrole|identity-service"}'
+        priority: 2
+        period: 90d
   # `enable_api` previously sat under `loki.ruler`, which the chart never reads
   # -- only `loki.rulerConfig` is interpolated into the generated config -- so
   # it was inert (and redundant: Loki defaults it on). The ruler therefore ran
