@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: admin-page-switch
+  namespace: admin-switch
+  labels:
+    app: admin-page-switch
+spec:
+  # One writer: two would delete and recreate each other's routes.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 0
+  selector:
+    matchLabels:
+      app: admin-page-switch
+  template:
+    metadata:
+      labels:
+        app: admin-page-switch
+    spec:
+      serviceAccountName: admin-page-switch
+      # This process is what closes an open page, so it must not be the first
+      # thing evicted.
+      priorityClassName: platform-critical
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: switch
+          image: docker.io/jdwlabs/admin-page-switch:v0.1.0@sha256:4b4be44c11335f7646c220b380f607975b3924d480445e1fd9c2073421b499e6
+          env:
+            - name: GITHUB_REPO
+              value: jdwlabs/platform
+            # The only login whose approval opens anything.
+            - name: OWNER_LOGIN
+              value: jdwlabs-root
+            # Each route is owned by this pod, so Kubernetes removes it if the
+            # pod goes and nothing replaces it.
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_UID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.uid
+            - name: ROUTE_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          ports:
+            - name: metrics
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

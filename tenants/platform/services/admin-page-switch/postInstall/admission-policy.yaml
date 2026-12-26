@@ -1,0 +1,80 @@
+# The switch may create routes in admin-switch, and could therefore put any
+# hostname on the public listener, or Longhorn there without its password. This
+# limits what any route in the namespace may look like to the pages the switch
+# is meant to open, whoever writes it.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: admin-switch-routes
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["gateway.networking.k8s.io"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["httproutes"]
+  variables:
+    - name: pages
+      expression: |
+        {
+            'grafana': {'host': 'grafana.jdwlabs.com', 'namespace': 'monitoring', 'service': 'platform-grafana', 'port': '80', 'filter': ''},
+            'grafana-trial': {'host': 'grafana-trial.jdwlabs.com', 'namespace': 'monitoring', 'service': 'platform-grafana', 'port': '80', 'filter': ''},
+            'argocd': {'host': 'argocd.jdwlabs.com', 'namespace': 'argocd', 'service': 'argocd-server', 'port': '80', 'filter': ''},
+            'longhorn': {'host': 'longhorn.jdwlabs.com', 'namespace': 'longhorn-system', 'service': 'longhorn-frontend', 'port': '80', 'filter': 'longhorn-auth'},
+            'headlamp': {'host': 'dashboard.jdwlabs.com', 'namespace': 'headlamp', 'service': 'platform-headlamp', 'port': '80', 'filter': ''}
+        }
+    - name: page
+      expression: "variables.pages[?object.metadata.name]"
+  validations:
+    - expression: "variables.page.hasValue()"
+      message: "not a page the switch may open"
+    - expression: >-
+        has(object.spec.hostnames) && object.spec.hostnames == [variables.page.value().host]
+      message: "hostname does not belong to this page"
+    - expression: >-
+        has(object.spec.parentRefs) && object.spec.parentRefs.size() == 1 &&
+        object.spec.parentRefs[0].name == 'platform-gateway' &&
+        has(object.spec.parentRefs[0].namespace) && object.spec.parentRefs[0].namespace == 'nginx-gateway' &&
+        has(object.spec.parentRefs[0].sectionName) && object.spec.parentRefs[0].sectionName == 'https'
+      message: "must attach to the public HTTPS listener only"
+    - expression: >-
+        has(object.spec.rules) && object.spec.rules.size() == 1 &&
+        has(object.spec.rules[0].backendRefs) && object.spec.rules[0].backendRefs.size() == 1 &&
+        object.spec.rules[0].backendRefs[0].name == variables.page.value().service &&
+        has(object.spec.rules[0].backendRefs[0].namespace) &&
+        object.spec.rules[0].backendRefs[0].namespace == variables.page.value().namespace &&
+        has(object.spec.rules[0].backendRefs[0].port) &&
+        string(object.spec.rules[0].backendRefs[0].port) == variables.page.value().port &&
+        !has(object.spec.rules[0].backendRefs[0].filters)
+      message: "backend does not belong to this page"
+    - expression: >-
+        variables.page.value().filter == ''
+        ? !has(object.spec.rules[0].filters)
+        : has(object.spec.rules[0].filters) && object.spec.rules[0].filters.size() == 1 &&
+          object.spec.rules[0].filters[0].type == 'ExtensionRef' &&
+          object.spec.rules[0].filters[0].extensionRef.kind == 'AuthenticationFilter' &&
+          object.spec.rules[0].filters[0].extensionRef.name == variables.page.value().filter
+      message: "filters do not match this page"
+    - expression: >-
+        has(object.metadata.annotations) &&
+        'admin-switch.jdwlabs.com/expires-at' in object.metadata.annotations
+      message: "a temporary route must record its expiry"
+    # Holds even against a compromised switch: nothing here may claim to live
+    # longer than the longest window plus a little clock difference.
+    - expression: >-
+        timestamp(object.metadata.annotations['admin-switch.jdwlabs.com/expires-at']) <=
+        timestamp(object.metadata.creationTimestamp) + duration('125m')
+      message: "a temporary route may not outlast the longest window"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: admin-switch-routes
+spec:
+  policyName: admin-switch-routes
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: admin-switch

@@ -79,6 +79,12 @@ namespaces:
   - name: reloader
     quotaTier: platform
     networkPolicy: platform
+  # Holds the temporary public routes to admin pages and the controller that
+  # manages them. Platform tier: an egress policy that cut the controller off
+  # from the API server would leave an open page unable to close.
+  - name: admin-switch
+    quotaTier: platform
+    networkPolicy: platform
   # Internet-facing: GitHub delivers PR webhooks here through the public
   # gateway, so unlike the rest of this tenant it enforces the default tier
   # (deny-all plus scoped allows) instead of the platform tier's allow-all.
@@ -519,6 +525,17 @@ services:
     repo: ""
     revision: ""
     namespace: ai-sre
+    rawManifests: true
+    postInstall: false
+    syncWave: 6
+
+  # Wave 6: opens admin pages on the public listener for an approved, limited
+  # time. After every service whose pages it can open.
+  - name: admin-page-switch
+    chart: ""
+    repo: ""
+    revision: ""
+    namespace: admin-switch
     rawManifests: true
     postInstall: false
     syncWave: 6
