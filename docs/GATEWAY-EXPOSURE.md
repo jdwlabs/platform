@@ -56,6 +56,12 @@ from repository secrets (basic auth), falling back to `ALERTMANAGER_TOKEN`
 as a bearer token (`tools/notify-alert.py`). The gate holds: an
 unauthenticated GET gets 401.
 
+Any of `argocd`, `grafana`, `dashboard` and `longhorn`, plus the trial name
+`grafana-trial`, can also get a temporary route in `admin-switch`
+for at most 2 hours, on the owner's approval
+([OPERATIONS.md §1.4](OPERATIONS.md#14-opening-an-admin-page-from-the-internet)).
+A route listed there that you did not ask for is an incident.
+
 ## 4. Application and webhook hosts
 
 | Host | Backend | Auth | GET `/` | Status |
