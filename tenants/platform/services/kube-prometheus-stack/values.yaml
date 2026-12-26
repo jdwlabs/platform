@@ -220,6 +220,43 @@ kube-state-metrics:
         - sourceLabels: [__name__]
           regex: "kube_.*_annotations"
           action: drop
+  # Exports HTTPRoute age and expiry, so a temporary admin route that outlives
+  # its limit is visible even when the controller that should remove it is down.
+  customResourceState:
+    enabled: true
+    config:
+      kind: CustomResourceStateMetrics
+      spec:
+        resources:
+          - groupVersionKind:
+              group: gateway.networking.k8s.io
+              version: v1
+              kind: HTTPRoute
+            metricNamePrefix: kube_httproute
+            labelsFromPath:
+              namespace: [metadata, namespace]
+              name: [metadata, name]
+              # Only the temporary admin routes have it. Declared here because a
+              # path under a gauge starts at that gauge's own path.
+              run_id: [metadata, annotations, admin-switch.jdwlabs.com/run-id]
+            metrics:
+              - name: created
+                help: Creation time of the route.
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [metadata, creationTimestamp]
+              - name: temporary_expires
+                help: Time a temporary admin route is due to be removed.
+                each:
+                  type: Gauge
+                  gauge:
+                    path: [metadata, annotations, admin-switch.jdwlabs.com/expires-at]
+  rbac:
+    extraRules:
+      - apiGroups: ["gateway.networking.k8s.io"]
+        resources: ["httproutes"]
+        verbs: ["list", "watch"]
   # Ran BestEffort. Observed ~33Mi; request ~2x that. Memory scales with
   # object count, which grows slowly here — 128Mi limit is ample.
   resources:
