@@ -262,7 +262,7 @@ services:
     repo: https://redhat-cop.github.io/vault-config-operator
     revision: v1.0.5
     namespace: vault-config-operator
-    postInstall: false
+    postInstall: true
     syncWave: 2
 
   - name: metrics-server
