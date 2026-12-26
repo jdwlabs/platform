@@ -165,7 +165,8 @@ sys.stderr.write(check.stderr)
 if check.returncode != 0:
     sys.exit("amtool check-config failed")
 
-cases = yaml.safe_load(MATRIX.read_text()).get("cases") or []
+matrix = yaml.safe_load(MATRIX.read_text())
+cases = matrix.get("cases") or []
 if not cases:
     sys.exit(f"{MATRIX}: no routing cases; an empty matrix is a gate that asserts nothing")
 
@@ -183,6 +184,21 @@ for case in cases:
     print(f"  [{status}] {name}: {', '.join(actual) or '<none>'}")
     if status == "FAIL":
         print(f"         expected: {', '.join(expected) or '<none>'}")
+
+
+def repeat_intervals(route: dict, path: tuple = ()) -> list[tuple]:
+    path += tuple(route.get("matchers") or [])
+    own = [(path, route["repeat_interval"])] if "repeat_interval" in route else []
+    return own + [r for child in route.get("routes") or [] for r in repeat_intervals(child, path)]
+
+
+intervals = repeat_intervals(yaml.safe_load(rendered)["route"])
+for want in matrix.get("repeat_intervals") or []:
+    actual = [interval for path, interval in intervals if path == tuple(want["path"])]
+    status = "ok" if actual == [want["interval"]] else "FAIL"
+    if status == "FAIL":
+        failures += 1
+    print(f"  [{status}] repeat for {' > '.join(want['path']) or 'the default route'}: {actual}, want {want['interval']}")
 
 print(f"routing matrix: {len(cases)} case(s), {failures} failure(s)")
 if failures:

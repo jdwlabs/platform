@@ -326,6 +326,14 @@ cases:
       tenant: dotablaze-tech
     receivers: ['discord']
 
+  - name: jdwillmsen warning reaches the agent and humans
+    labels:
+      alertname: JdwillmsenMinecraftServerRestarted
+      severity: warning
+      tenant: jdwillmsen
+      namespace: jdwillmsen-prd
+    receivers: ['ai-sre', 'discord']
+
   - name: jdwillmsen info reaches the tenant route only
     labels:
       alertname: JdwillmsenDeploymentUpdated
@@ -361,3 +369,11 @@ cases:
       alertname: AdminPageRouteMetricsMissing
       severity: critical
     receivers: ['ai-sre', 'discord']
+
+# Repeat times that matter, by the matchers on the way to the route. amtool
+# cannot report them, so run.sh reads them from the config.
+repeat_intervals:
+  - path: []
+    interval: 4h
+  - path: ['tenant = "jdwillmsen"', 'severity = "warning"']
+    interval: 24h
