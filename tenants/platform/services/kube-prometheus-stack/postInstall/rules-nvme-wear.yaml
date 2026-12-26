@@ -1,0 +1,97 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nvme-wear-rules
+  namespace: monitoring
+spec:
+  groups:
+    # Each Proxmox host has one NVMe drive and no redundancy under it. The
+    # values come from a textfile collector on the host that stops rewriting
+    # its file when a read fails, so a timestamp says whether they are current.
+    #
+    # keep_firing_for rides out a reboot, when the series are briefly gone;
+    # without it each one would send a resolve and then fire again.
+    - name: nvme-wear
+      rules:
+        # Wear alone never raises this, at any percentage: a worn drive is kept
+        # until it shows trouble. One alert per drive, whatever the reasons.
+        #
+        # A warning value of 2 is only "temperature out of range", which has its
+        # own alert. Value 4, or 6 with heat, is what these drives set once past
+        # their rated wear, so it is expected only from 100%; with no wear
+        # reading it counts. The same values explain a failed health check.
+        # Past 100%, bit 4 set for another reason goes unnoticed here; media
+        # errors and spare capacity are what cover that.
+        - alert: HardwareHostNvmeFailing
+          expr: |
+            group by (host, device) (
+              (
+                (
+                  nvme_smart_critical_warning{job="pve-node"} > 0
+                  or
+                  nvme_smart_health_passed{job="pve-node"} == 0
+                )
+                unless on (host, device)
+                (
+                  nvme_smart_critical_warning{job="pve-node"} == 2
+                  or
+                  (
+                    (
+                      nvme_smart_critical_warning{job="pve-node"} == 4
+                      or
+                      nvme_smart_critical_warning{job="pve-node"} == 6
+                    )
+                    and on (host, device)
+                    nvme_smart_percentage_used{job="pve-node"} >= 100
+                  )
+                )
+              )
+              or
+              increase(nvme_smart_media_errors_total{job="pve-node"}[7d]) > 0
+              or
+              nvme_smart_available_spare_percent{job="pve-node"} < 90
+            )
+          for: 5m
+          keep_firing_for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "Host {{ $labels.host }} drive {{ $labels.device }} reports a fault"
+            description: >-
+              {{ $sel := printf "{host=%q,device=%q}" $labels.host $labels.device -}}
+              Wear
+              {{ range printf "nvme_smart_percentage_used%s" $sel | query }}{{ .Value }}%{{ else }}unknown{{ end }},
+              spare
+              {{ range printf "nvme_smart_available_spare_percent%s" $sel | query }}{{ .Value }}%{{ else }}unknown{{ end }},
+              critical warning bits
+              {{ range printf "nvme_smart_critical_warning%s" $sel | query }}{{ .Value }}{{ else }}unknown{{ end }},
+              health check passed
+              {{ range printf "nvme_smart_health_passed%s" $sel | query }}{{ .Value }}{{ else }}unknown{{ end }},
+              media errors
+              {{ range printf "nvme_smart_media_errors_total%s" $sel | query }}{{ .Value }}{{ else }}unknown{{ end }}.
+              Check the drive, make sure a fresh cluster backup exists and ask
+              the owner about a replacement. See runbook.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+        # Built from `up`, which exists for every configured host, so a host
+        # that never published the numbers is caught like one that stopped. An
+        # unreachable host already has its own alert.
+        - alert: HardwareHostNvmeWearMetricsMissing
+          expr: |
+            up{job="pve-node"}
+            unless on (host)
+            (time() - nvme_smart_last_success_timestamp_seconds{job="pve-node"} < 3600)
+            unless on (host)
+            max by (host) (probe_success{target=~".*-mgmt"}) == 0
+          for: 30m
+          keep_firing_for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Host {{ $labels.host }} drive wear is not being reported"
+            description: >-
+              {{ $labels.host }} has had no drive reading newer than an hour for
+              30 minutes, so a failing drive there would go unnoticed.
+              The host's node-exporter is down, or the nvme-wear timer is
+              failing or not installed. See runbook.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"

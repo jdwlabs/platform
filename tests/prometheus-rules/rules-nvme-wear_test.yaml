@@ -1,0 +1,517 @@
+rule_files:
+  - rules/nvme-wear-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: the drives as they are now raise nothing
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve1",device="nvme0"}'
+        values: '43+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve1",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve1",device="nvme0"}'
+        values: '100+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve2",device="nvme0"}'
+        values: '108+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve2",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve2",device="nvme0"}'
+        values: '4+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve2",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve2",device="nvme0"}'
+        values: '100+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve3",device="nvme0"}'
+        values: '84+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve3",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve3",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve3",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve3",device="nvme0"}'
+        values: '100+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve4",device="nvme0"}'
+        values: '78+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve4",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve4",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve4",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve4",device="nvme0"}'
+        values: '100+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve5",device="nvme0"}'
+        values: '3+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve5",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve5",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve5",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve5",device="nvme0"}'
+        values: '100+0x200'
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: HardwareHostNvmeFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: passing rated wear, or running hot, raises nothing
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="crossing",device="nvme0"}'
+        values: '99+0x20 100+0x20 101+0x60'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="crossing",device="nvme0"}'
+        values: '1+0x20 0+0x80'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="crossing",device="nvme0"}'
+        values: '0+0x20 4+0x80'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="crossing",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="crossing",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="passed-health",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="passed-health",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="passed-health",device="nvme0"}'
+        values: '4+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="passed-health",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="passed-health",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-and-hot",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-and-hot",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-and-hot",device="nvme0"}'
+        values: '6+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-and-hot",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-and-hot",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-hot-passed",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-hot-passed",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-hot-passed",device="nvme0"}'
+        values: '6+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-hot-passed",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-hot-passed",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="hot",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="hot",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="hot",device="nvme0"}'
+        values: '2+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="hot",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="hot",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-only",device="nvme0"}'
+        values: '255+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-only",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-only",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-only",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-only",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="spare-at-limit",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="spare-at-limit",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="spare-at-limit",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="spare-at-limit",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="spare-at-limit",device="nvme0"}'
+        values: '100+0x10 90+0x90'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 15m
+        exp_samples: []
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 90m
+        exp_samples: []
+
+  - interval: 1m
+    name: an unexplained warning, a failed health check or low spare raises it
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="early-bit4",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="early-bit4",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="early-bit4",device="nvme0"}'
+        values: '4+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="early-bit4",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="early-bit4",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="bit4-at-99",device="nvme0"}'
+        values: '99+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="bit4-at-99",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="bit4-at-99",device="nvme0"}'
+        values: '4+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="bit4-at-99",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="bit4-at-99",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="bit4-no-wear",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="bit4-no-wear",device="nvme0"}'
+        values: '4+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="bit4-no-wear",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="bit4-no-wear",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="bit4-hot-early",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="bit4-hot-early",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="bit4-hot-early",device="nvme0"}'
+        values: '6+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="bit4-hot-early",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="bit4-hot-early",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-bit5",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-bit5",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-bit5",device="nvme0"}'
+        values: '5+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-bit5",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-bit5",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-bit1",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-bit1",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-bit1",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-bit1",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-bit1",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="worn-bit8",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="worn-bit8",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="worn-bit8",device="nvme0"}'
+        values: '8+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="worn-bit8",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="worn-bit8",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="health-only",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="health-only",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="health-only",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="health-only",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="health-only",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="health-no-warning",device="nvme0"}'
+        values: '108+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="health-no-warning",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="health-no-warning",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="health-no-warning",device="nvme0"}'
+        values: '100+0x100'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="spare-low",device="nvme0"}'
+        values: '43+0x100'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="spare-low",device="nvme0"}'
+        values: '1+0x100'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="spare-low",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="spare-low",device="nvme0"}'
+        values: '0+0x100'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="spare-low",device="nvme0"}'
+        values: '100+0x10 89+0x90'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 4m
+        exp_samples: []
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{host="early-bit4"}'
+            value: 1
+          - labels: '{host="bit4-at-99"}'
+            value: 1
+          - labels: '{host="bit4-no-wear"}'
+            value: 1
+          - labels: '{host="bit4-hot-early"}'
+            value: 1
+          - labels: '{host="worn-bit5"}'
+            value: 1
+          - labels: '{host="worn-bit1"}'
+            value: 1
+          - labels: '{host="worn-bit8"}'
+            value: 1
+          - labels: '{host="health-only"}'
+            value: 1
+          - labels: '{host="health-no-warning"}'
+            value: 1
+          - labels: '{host="spare-low"}'
+            value: 1
+
+  - interval: 1m
+    name: the message states the readings, and says when one is missing
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve2",device="nvme0"}'
+        values: '108+0x30'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve2",device="nvme0"}'
+        values: '0+0x30'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve2",device="nvme0"}'
+        values: '5+0x30'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve2",device="nvme0"}'
+        values: '2+0x30'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve2",device="nvme0"}'
+        values: '97+0x30'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve3",device="nvme0"}'
+        values: '4+0x30'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: HardwareHostNvmeFailing
+        exp_alerts:
+          - exp_labels:
+              host: pve2
+              device: nvme0
+              severity: critical
+            exp_annotations:
+              summary: "Host pve2 drive nvme0 reports a fault"
+              description: >-
+                Wear 108%, spare 97%, critical warning bits 5, health check passed 0, media errors 2. Check the drive, make sure a fresh cluster backup exists
+                and ask the owner about a replacement. See runbook.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+          - exp_labels:
+              host: pve3
+              device: nvme0
+              severity: critical
+            exp_annotations:
+              summary: "Host pve3 drive nvme0 reports a fault"
+              description: >-
+                Wear unknown, spare unknown, critical warning bits 4, health check passed unknown, media errors unknown. Check the drive, make sure a fresh cluster backup exists
+                and ask the owner about a replacement. See runbook.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  # promtool caps the samples a query may load, which seven days of
+  # one-minute samples exceeds.
+  - interval: 5m
+    name: a new media error raises it for seven days, an old count does not
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="new-error",device="nvme0"}'
+        values: '43+0x2304'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="new-error",device="nvme0"}'
+        values: '1+0x2304'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="new-error",device="nvme0"}'
+        values: '0+0x2304'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="new-error",device="nvme0"}'
+        values: '0+0x2 1+0x2302'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="new-error",device="nvme0"}'
+        values: '100+0x2304'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="old-errors",device="nvme0"}'
+        values: '43+0x2304'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="old-errors",device="nvme0"}'
+        values: '1+0x2304'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="old-errors",device="nvme0"}'
+        values: '0+0x2304'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="old-errors",device="nvme0"}'
+        values: '7+0x2304'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="old-errors",device="nvme0"}'
+        values: '100+0x2304'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 9m
+        exp_samples: []
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 30m
+        exp_samples:
+          - labels: '{host="new-error"}'
+            value: 1
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 167h
+        exp_samples:
+          - labels: '{host="new-error"}'
+            value: 1
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 170h
+        exp_samples: []
+
+  - interval: 1m
+    name: a reboot does not resolve and refire a drive alert
+    input_series:
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve1",device="nvme0"}'
+        values: '43+0x20 _x10 43+0x60'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve1",device="nvme0"}'
+        values: '1+0x20 _x10 1+0x60'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve1",device="nvme0"}'
+        values: '1+0x20 _x10 1+0x60'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x20 _x10 0+0x60'
+      - series: 'nvme_smart_available_spare_percent{job="pve-node",host="pve1",device="nvme0"}'
+        values: '100+0x20 _x10 100+0x60'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 28m
+        exp_samples:
+          - labels: '{host="pve1"}'
+            value: 1
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing"})
+        eval_time: 32m
+        exp_samples:
+          - labels: '{host="pve1"}'
+            value: 1
+
+  - interval: 1m
+    name: stale numbers
+    input_series:
+      - series: 'up{job="pve-node",host="pve1"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve1",device="nvme0"}'
+        values: '85+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve1",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_last_success_timestamp_seconds{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+60x10 600+0x190'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: HardwareHostNvmeWearMetricsMissing
+        exp_alerts: []
+      - eval_time: 101m
+        alertname: HardwareHostNvmeWearMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              host: pve1
+              job: pve-node
+              severity: warning
+            exp_annotations:
+              summary: "Host pve1 drive wear is not being reported"
+              description: >-
+                pve1 has had no drive reading newer than an hour for 30 minutes, so a failing
+                drive there would go unnoticed. The host's node-exporter is down, or the nvme-wear
+                timer is failing or not installed. See runbook.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: a host that never published the numbers
+    input_series:
+      - series: 'up{job="pve-node",host="pve3"}'
+        values: '1+0x200'
+      - series: 'up{job="pve-node",host="pve1"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_percentage_used{job="pve-node",host="pve1",device="nvme0"}'
+        values: '10+0x200'
+      - series: 'nvme_smart_health_passed{job="pve-node",host="pve1",device="nvme0"}'
+        values: '1+0x200'
+      - series: 'nvme_smart_critical_warning{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_media_errors_total{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+0x200'
+      - series: 'nvme_smart_last_success_timestamp_seconds{job="pve-node",host="pve1",device="nvme0"}'
+        values: '0+60x200'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HardwareHostNvmeWearMetricsMissing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: HardwareHostNvmeWearMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              host: pve3
+              job: pve-node
+              severity: warning
+            exp_annotations:
+              summary: "Host pve3 drive wear is not being reported"
+              description: >-
+                pve3 has had no drive reading newer than an hour for 30 minutes, so a failing
+                drive there would go unnoticed. The host's node-exporter is down, or the nvme-wear
+                timer is failing or not installed. See runbook.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: a host that is not scraped at all is still missing
+    input_series:
+      - series: 'up{job="pve-node",host="pve4"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: HardwareHostNvmeWearMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              host: pve4
+              job: pve-node
+              severity: warning
+            exp_annotations:
+              summary: "Host pve4 drive wear is not being reported"
+              description: >-
+                pve4 has had no drive reading newer than an hour for 30 minutes, so a failing
+                drive there would go unnoticed. The host's node-exporter is down, or the nvme-wear
+                timer is failing or not installed. See runbook.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: a missing reading is not reported on top of an unreachable host
+    input_series:
+      - series: 'up{job="pve-node",host="pve3"}'
+        values: '0+0x60'
+      - series: 'probe_success{target="pve3-mgmt",host="pve3",instance="192.0.2.3:22"}'
+        values: '0+0x60'
+      - series: 'up{job="pve-node",host="pve4"}'
+        values: '0+0x60'
+      - series: 'probe_success{target="pve4-mgmt",host="pve4",instance="192.0.2.4:22"}'
+        values: '1+0x60'
+      # A second probe on a host neither lifts the suppression nor causes it.
+      - series: 'probe_success{target="pve3-other",host="pve3",instance="192.0.2.3:80"}'
+        values: '1+0x60'
+      - series: 'up{job="pve-node",host="pve5"}'
+        values: '0+0x60'
+      - series: 'probe_success{target="pve5-other",host="pve5",instance="192.0.2.5:80"}'
+        values: '0+0x60'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeWearMetricsMissing",alertstate="firing"})
+        eval_time: 45m
+        exp_samples:
+          - labels: '{host="pve4"}'
+            value: 1
+          - labels: '{host="pve5"}'
+            value: 1
+
+  - interval: 1m
+    name: a reading that comes back briefly does not resolve and refire
+    input_series:
+      - series: 'up{job="pve-node",host="pve1"}'
+        values: '1+0x150'
+      - series: 'nvme_smart_last_success_timestamp_seconds{job="pve-node",host="pve1",device="nvme0"}'
+        values: '_x45 2760+60x104'
+    promql_expr_test:
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeWearMetricsMissing",alertstate="firing"})
+        eval_time: 40m
+        exp_samples:
+          - labels: '{host="pve1"}'
+            value: 1
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeWearMetricsMissing",alertstate="firing"})
+        eval_time: 100m
+        exp_samples:
+          - labels: '{host="pve1"}'
+            value: 1
+      - expr: count by (host) (ALERTS{alertname="HardwareHostNvmeWearMetricsMissing",alertstate="firing"})
+        eval_time: 110m
+        exp_samples: []
