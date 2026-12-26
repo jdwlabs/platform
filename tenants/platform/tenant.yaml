@@ -190,7 +190,7 @@ services:
   - name: longhorn
     chart: longhorn
     repo: https://charts.longhorn.io
-    revision: 1.13.0
+    revision: 1.13.1
     namespace: longhorn-system
     postInstall: true
     syncWave: 1
