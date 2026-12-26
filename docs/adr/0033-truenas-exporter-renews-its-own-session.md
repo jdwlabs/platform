@@ -39,6 +39,12 @@ mutation:
 
 A scrape never causes a login; a timer does.
 
+The NAS closes a WebSocket that carries nothing for 60 seconds, and scrapes are
+5 minutes apart, so the exporter calls `core.ping` every 20 seconds. Without it
+the session is gone before the next scrape and stays gone until a login is
+allowed again. The probes used to hide this, because they read `/metrics` every
+few seconds.
+
 A process restart is still an attempt, with no 2 hour gap, and forgets an
 earlier rejection. The exporter does not exit over a failed login, and does not
 read a failed socket again (the WebSocket library panics if it is read often

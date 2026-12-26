@@ -27,6 +27,7 @@ type fakeNAS struct {
 	down      bool
 	rejectKey bool
 	hang      bool
+	idleLimit time.Duration // 0: never closes an idle connection
 	dials     int
 	logins    int
 	open      map[*websocket.Conn]bool // value: session still authenticated
@@ -63,6 +64,12 @@ func (n *fakeNAS) handle(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	for {
+		n.mu.Lock()
+		idleLimit := n.idleLimit
+		n.mu.Unlock()
+		if idleLimit > 0 {
+			_ = conn.SetReadDeadline(time.Now().Add(idleLimit))
+		}
 		var req struct {
 			ID     int64  `json:"id"`
 			Method string `json:"method"`
@@ -439,4 +446,47 @@ func TestSession_ConcurrentScrapesAndRenewal(t *testing.T) {
 	}
 	wg.Wait()
 	assertCounts(t, n, 2, 2)
+}
+
+func TestSession_KeepsAnIdleConnectionOpen(t *testing.T) {
+	const idleLimit = 500 * time.Millisecond
+	tests := []struct {
+		name     string
+		every    time.Duration
+		wantLost bool
+	}{
+		{"pings inside the idle limit", idleLimit / 10, false},
+		{"no ping before the idle limit", time.Hour, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			n := newFakeNAS(t)
+			n.set(func() { n.idleLimit = idleLimit })
+			s := NewSession(n.dial, nil)
+			s.keepAliveEvery = tt.every
+			s.Maintain(context.Background())
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { defer close(done); s.Run(ctx) }()
+			t.Cleanup(func() { cancel(); <-done; _ = s.Close() })
+
+			time.Sleep(3 * idleLimit)
+			err := call(s)
+			if lost := errors.Is(err, truenas.ErrConnectionLost); lost != tt.wantLost {
+				t.Fatalf("call after %v idle: err = %v, want lost = %v", 3*idleLimit, err, tt.wantLost)
+			}
+			assertCounts(t, n, 1, 1)
+		})
+	}
+}
+
+func TestSession_KeepAliveFitsTheNASIdleLimit(t *testing.T) {
+	const nasIdleLimit = 60 * time.Second
+	s := NewSession(nil, nil)
+	if s.keepAliveEvery+dialTimeout >= nasIdleLimit {
+		t.Fatalf("a ping delayed by a dial comes after %v, past the NAS limit of %v",
+			s.keepAliveEvery+dialTimeout, nasIdleLimit)
+	}
 }
