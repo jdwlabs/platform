@@ -1,0 +1,115 @@
+# The series a textfile on a hypervisor publishes for the etcd backup job.
+rule_files:
+  - rules/etcd-devbox-backup-rules.yaml
+  - rules/job-freshness-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # Nothing was ever published.
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: EtcdBackupNeverProven
+        exp_alerts: []
+      - eval_time: 3h
+        alertname: EtcdBackupNeverProven
+        exp_alerts:
+          - exp_labels: {severity: critical, backup_job: etcd-devbox}
+            exp_annotations:
+              summary: "No proven etcd backup is on record"
+              description: >-
+                Nothing reports a proven etcd copy: the job never ran, its textfile is gone, or the host that
+                holds the file is down. Treat etcd as not backed up until a run succeeds.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
+
+  # Published once, then the host stops being scraped.
+  - interval: 1m
+    input_series:
+      - series: 'backup_last_success_timestamp_seconds{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "0x60 stale"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: EtcdBackupNeverProven
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: EtcdBackupNeverProven
+        exp_alerts:
+          - exp_labels: {severity: critical, backup_job: etcd-devbox}
+            exp_annotations:
+              summary: "No proven etcd backup is on record"
+              description: >-
+                Nothing reports a proven etcd copy: the job never ran, its textfile is gone, or the host that
+                holds the file is down. Treat etcd as not backed up until a run succeeds.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
+
+  # A good run at 1h and none since: the devbox is off, the file stays.
+  - interval: 1m
+    input_series:
+      - series: 'backup_last_success_timestamp_seconds{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "3600x2000"
+      - series: 'backup_max_age_seconds{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "97200x2000"
+      - series: 'backup_last_artifact_bytes{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "300000000x2000"
+      - series: 'etcd_backup_bad_copies{host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "0x2000"
+      - series: 'etcd_backup_healthy_members{host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "3x2000"
+    alert_rule_test:
+      - eval_time: 27h
+        alertname: BackupArtifactStale
+        exp_alerts: []
+      - eval_time: 29h
+        alertname: BackupArtifactStale
+        exp_alerts:
+          - exp_labels: {severity: critical, backup_job: etcd-devbox}
+            exp_annotations:
+              summary: "Backup etcd-devbox has produced no fresh artifact"
+              description: "Last verified artifact for etcd-devbox is 1d 4h 0m 0s old, past the freshness budget the job publishes for itself."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 29h
+        alertname: EtcdBackupNeverProven
+        exp_alerts: []
+      - eval_time: 29h
+        alertname: EtcdBackupBadCopy
+        exp_alerts: []
+      - eval_time: 29h
+        alertname: EtcdBackupMemberUnhealthy
+        exp_alerts: []
+
+  # A damaged earlier copy, and a member down at the time of the run.
+  - interval: 1m
+    input_series:
+      - series: 'backup_last_success_timestamp_seconds{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "0x2000"
+      - series: 'backup_max_age_seconds{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "97200x2000"
+      - series: 'backup_last_artifact_bytes{backup_job="etcd-devbox", host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "300000000x2000"
+      - series: 'etcd_backup_bad_copies{host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "1x2000"
+      - series: 'etcd_backup_healthy_members{host="pve1", job="pve-node", instance="pve1:9100"}'
+        values: "2x2000"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: EtcdBackupBadCopy
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "A stored etcd copy no longer matches its checksum"
+              description: >-
+                1 earlier etcd copies on the NAS differ from the checksum recorded when they were
+                proven, or are gone. Expiry skipped them; look at the NAS before anything else is deleted there.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
+      - eval_time: 10m
+        alertname: EtcdBackupMemberUnhealthy
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "The last etcd backup found only 2 healthy members"
+              description: >-
+                The copy was taken and proven, but a member of etcd did not answer as healthy. One more failure
+                loses quorum. This stays until a later run finds all three.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
