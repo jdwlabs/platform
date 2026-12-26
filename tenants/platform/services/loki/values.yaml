@@ -180,7 +180,22 @@ loki:
 
   pattern_ingester:
     enabled: true
+  # The retention periods under limits_config are only enforced while this is
+  # on; without it chunks are kept until the volume fills. Deletion is
+  # permanent, so shortening a period destroys the logs that fall outside it.
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+    # One tenant at a time. In parallel, two tenants race to remove the same
+    # emptied day directory on the filesystem store, the retention run aborts,
+    # and each later run clears only one more day.
+    upload_parallelism: 1
+    # Deletes run on the NAS that also serves live volumes; the default is 150.
+    retention_delete_worker_count: 20
   limits_config:
+    # Retention also opens the log deletion API, which takes the tenant from a
+    # header, so any pod that reaches Loki could delete any tenant's logs.
+    deletion_mode: disabled
     allow_structured_metadata: true
     volume_enabled: true
     retention_period: 14d
