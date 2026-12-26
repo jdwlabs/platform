@@ -23,7 +23,11 @@ const (
 	lostSettle = 5 * time.Minute
 
 	maintainInterval = time.Minute
-	dialTimeout      = 20 * time.Second
+	// The NAS closes a WebSocket that has carried nothing for 60 seconds, and
+	// scrapes are minutes apart. Three pings fit in that window, so one delayed
+	// ping does not cost the session.
+	keepAliveInterval = 20 * time.Second
+	dialTimeout       = 20 * time.Second
 )
 
 var errNoSession = errors.New("no TrueNAS session")
@@ -40,6 +44,8 @@ type Session struct {
 	dial    DialFunc
 	onLogin func(reason string, err error)
 	now     func() time.Time
+
+	keepAliveEvery time.Duration
 
 	// mu is held for the whole of each call, so a connection is never swapped
 	// out or closed under a call in flight. It is not held while dialing.
@@ -60,7 +66,7 @@ func NewSession(dial DialFunc, onLogin func(reason string, err error)) *Session 
 	if onLogin == nil {
 		onLogin = func(string, error) {}
 	}
-	return &Session{dial: dial, onLogin: onLogin, now: time.Now}
+	return &Session{dial: dial, onLogin: onLogin, now: time.Now, keepAliveEvery: keepAliveInterval}
 }
 
 // Call sends one request on the current connection. It never dials.
@@ -99,16 +105,23 @@ func (s *Session) Close() error {
 	return err
 }
 
-// Run calls Maintain until ctx is done.
+// Run calls Maintain, and keeps the connection from going idle, until ctx is
+// done.
 func (s *Session) Run(ctx context.Context) {
 	ticker := time.NewTicker(maintainInterval)
 	defer ticker.Stop()
+	keepAlive := time.NewTicker(s.keepAliveEvery)
+	defer keepAlive.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			s.Maintain(ctx)
+		case <-keepAlive.C:
+			// Call records a lost connection itself, and the next scrape
+			// reports it.
+			_ = s.Call(ctx, "core.ping", nil, nil)
 		}
 	}
 }
