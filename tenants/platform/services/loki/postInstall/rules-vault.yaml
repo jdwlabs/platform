@@ -1,0 +1,31 @@
+# LogQL, so it lives with the Loki ruler rather than beside the other Vault
+# alerts in kube-prometheus-stack. See rules-node-kernel.yaml for how rule files
+# reach the ruler.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-vault
+  namespace: monitoring
+  labels:
+    loki_rule: "true"
+data:
+  vault.yaml: |
+    groups:
+      - name: vault-audit
+        interval: 1m
+        rules:
+          # Compared against the past day so it only fires when lines stop. The
+          # cost is that it also resolves itself a day after the last line.
+          # The wait gives a restarted collector time to catch up.
+          - alert: VaultAuditLogSilent
+            expr: |
+              sum(count_over_time({namespace="vault", container="vault"} |~ `"type":"(request|response)"` [1d])) > 0
+              unless
+              sum(count_over_time({namespace="vault", container="vault"} |~ `"type":"(request|response)"` [10m])) > 0
+            for: 5m
+            labels:
+              severity: critical
+            annotations:
+              summary: "No Vault audit lines for 10 minutes"
+              description: "Audit lines arrived from Vault within the last day but none in the last 10m. Either Vault is not completing requests or its log output is not reaching Loki; check that requests return and that log collection on its nodes is healthy."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
