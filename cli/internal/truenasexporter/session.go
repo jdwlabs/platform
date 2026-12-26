@@ -58,6 +58,7 @@ type Session struct {
 	startedAt   time.Time
 	lastAttempt time.Time
 	lostAt      time.Time
+	lostErr     error // what ended the connection; set with lostAt
 }
 
 // NewSession builds a Session with no connection yet; the first Maintain call
@@ -80,7 +81,7 @@ func (s *Session) Call(ctx context.Context, method string, params []any, out any
 	// a crash restarts the process, which dials with no gap and forgets a
 	// rejection.
 	if !s.lostAt.IsZero() {
-		return fmt.Errorf("%s: %w", method, truenas.ErrConnectionLost)
+		return fmt.Errorf("%s: %w", method, s.lostErr)
 	}
 	err := s.conn.Call(ctx, method, params, out)
 	switch {
@@ -88,6 +89,7 @@ func (s *Session) Call(ctx context.Context, method string, params []any, out any
 		s.expired = true
 	case errors.Is(err, truenas.ErrConnectionLost):
 		s.lostAt = s.now()
+		s.lostErr = err
 	}
 	return err
 }
@@ -119,8 +121,8 @@ func (s *Session) Run(ctx context.Context) {
 		case <-ticker.C:
 			s.Maintain(ctx)
 		case <-keepAlive.C:
-			// Call records a lost connection itself, and the next scrape
-			// reports it.
+			// Call records a lost connection and its cause itself, and every
+			// scrape until the next login reports both.
 			_ = s.Call(ctx, "core.ping", nil, nil)
 		}
 	}
@@ -156,6 +158,7 @@ func (s *Session) Maintain(ctx context.Context) {
 		s.startedAt = s.now()
 		s.expired = false
 		s.lostAt = time.Time{}
+		s.lostErr = nil
 	}
 	s.mu.Unlock()
 
