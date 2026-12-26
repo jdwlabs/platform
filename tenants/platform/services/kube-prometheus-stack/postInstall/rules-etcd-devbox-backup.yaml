@@ -1,0 +1,51 @@
+# The daily etcd copy is taken by a timer outside the cluster, which writes its
+# result into a node-exporter textfile on a hypervisor. The rules run here, so a
+# machine that is off or a script that never ran is still noticed. A copy going
+# stale is BackupArtifactStale in rules-job-freshness.yaml, past the 27h budget
+# the file publishes; these cover what that cannot see. Critical, because platform
+# warnings do not normally reach Discord.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: etcd-devbox-backup-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: etcd-devbox-backup
+      rules:
+        - alert: EtcdBackupNeverProven
+          expr: absent(backup_last_success_timestamp_seconds{backup_job="etcd-devbox"})
+          # Long enough to ride out a reboot of the host holding the file.
+          for: 2h
+          labels:
+            severity: critical
+          annotations:
+            summary: "No proven etcd backup is on record"
+            description: >-
+              Nothing reports a proven etcd copy: the job never ran, its textfile is gone, or the host that
+              holds the file is down. Treat etcd as not backed up until a run succeeds.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
+
+        - alert: EtcdBackupBadCopy
+          expr: max(etcd_backup_bad_copies) > 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "A stored etcd copy no longer matches its checksum"
+            description: >-
+              {{ $value }} earlier etcd copies on the NAS differ from the checksum recorded when they were
+              proven, or are gone. Expiry skipped them; look at the NAS before anything else is deleted there.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
+
+        - alert: EtcdBackupMemberUnhealthy
+          expr: max(etcd_backup_healthy_members) < 3
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The last etcd backup found only {{ $value }} healthy members"
+            description: >-
+              The copy was taken and proven, but a member of etcd did not answer as healthy. One more failure
+              loses quorum. This stays until a later run finds all three.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/ETCD-BACKUP.md#when-an-alert-fires"
