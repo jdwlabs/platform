@@ -2136,7 +2136,7 @@ that could re-enable it are not read. It has no permission to push and
 registers no check, so CODEOWNERS and the rulesets still gate every merge.
 Its model is LiteLLM's `pr-reviewer` route: NVIDIA NIM's Nemotron-3.5-Super-VL
 first, then the local vLLM (small diffs only: its window is 32k), then NIM's
-Nemotron-3-Ultra. None of it touches OpenRouter, whose free quota Holmes needs;
+Nemotron-3.5-Lightning. None of it touches OpenRouter, whose free quota Holmes needs;
 it does share NIM's Nemotron with Holmes's last cloud fallback, capped by the
 `pr-reviewer` key's 10 requests a minute.
 PR-Agent budgets each prompt to 90000 tokens and also retries on
@@ -2150,7 +2150,11 @@ local Qwen3-Coder caught 1/4 with three false findings. Re-run the comparison
 before swapping a model. On 2026-11-30 NIM had retired Nemotron-3-Super
 (2026-10-03) and Gemma-4-31B (2026-11-24), answering HTTP 410; they were
 replaced by Nemotron-3.5-Super-VL and Nemotron-3-Ultra after a smoke test of
-both through LiteLLM, without the full planted-bug comparison.
+both through LiteLLM, without the full planted-bug comparison. By 2026-12-24
+Nemotron-3-Ultra answered HTTP 404 on NIM and OpenRouter while both still listed
+it; Nemotron-3.5-Lightning replaced it on 2026-12-26 after a smoke test on a
+synthetic 42k-token diff (3/4 planted bugs over two runs, no false findings,
+42-56s), again without the full comparison.
 
 **Incomplete or failed reviews alert.** `rules-pr-agent.yaml` (Loki ruler)
 raises `PRAgentReviewIncomplete` per PR when a diff outgrew the 90000-token

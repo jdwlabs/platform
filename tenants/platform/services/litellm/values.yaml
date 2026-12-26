@@ -61,10 +61,9 @@ proxy_config:
     # All three backends verified for tool calling, which Holmes requires.
     # OpenRouter :free = 50 req/day at $0 balance (1000/day once $10 lifetime
     # credit purchased); NIM direct is a separate free quota pool.
-    # nemotron-3.5-super leads because its predecessor was faster than
-    # nemotron-3-ultra-550b, which measured 433-600s+
-    # per investigation (blowing the relay's per-alert deadline); the ultra
-    # model stays as the deeper-reasoning fallback.
+    # nemotron-3.5-super leads as the larger model; nemotron-3.5-lightning is
+    # the smaller, faster fallback. Speed matters here: an earlier model took
+    # 433-600s+ per investigation, blowing the relay's per-alert deadline.
     - model_name: sre-investigator
       litellm_params:
         model: openrouter/nvidia/nemotron-3.5-super-vl:free
@@ -74,7 +73,7 @@ proxy_config:
         max_tokens: 16384
     - model_name: sre-investigator-fb1
       litellm_params:
-        model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+        model: openrouter/nvidia/nemotron-3.5-lightning:free
         api_key: os.environ/OPENROUTER_API_KEY
         max_tokens: 16384
     - model_name: sre-investigator-fb2
@@ -123,13 +122,13 @@ proxy_config:
         max_tokens: 4096
     # Also PR-Agent's own fallback model: Nemotron occasionally returns YAML
     # PR-Agent cannot repair, and PR-Agent retries a failed parse only on a
-    # different model. NIM retires models without notice (HTTP 410), which is
-    # how the previous pair died; ultra is the other live Nemotron that
-    # found the planted bugs in a 24s smoke test on 2026-11-30; it is slower on
-    # large prompts, which is acceptable for a fallback.
+    # different model. NIM drops models without notice, answering HTTP 410 or
+    # 404 while its public model list may still name them, so test a
+    # replacement with a real call. Lightning found 3 of 4 planted bugs over two
+    # 42k-token smoke tests on 2026-12-26, in 42-56s, with no false findings.
     - model_name: pr-reviewer-fb2
       litellm_params:
-        model: nvidia_nim/nvidia/nemotron-3-ultra-550b-a55b
+        model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
         api_key: os.environ/NVIDIA_NIM_API_KEY
         max_tokens: 16384
   general_settings:
