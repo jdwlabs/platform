@@ -1,0 +1,39 @@
+# The operator's chart cannot set a priority class. Without one the operator is
+# among the first pods to go, and the last to come back, when memory runs short.
+# This adds the class to its Deployment only, and only while the chart sets none.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: vault-config-operator-priority
+spec:
+  # A missing priority is better than an operator that cannot be deployed.
+  failurePolicy: Ignore
+  reinvocationPolicy: Never
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  matchConditions:
+    - name: chart-sets-none
+      expression: >-
+        !has(object.spec.template.spec.priorityClassName) ||
+        object.spec.template.spec.priorityClassName == ''
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{spec: Object.spec{template: Object.spec.template{spec:
+          Object.spec.template.spec{priorityClassName: 'platform-critical'}}}}
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: vault-config-operator-priority
+spec:
+  policyName: vault-config-operator-priority
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: vault-config-operator
