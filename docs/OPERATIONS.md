@@ -220,8 +220,9 @@ for 30, 60 or 120 minutes. Why it is built this way:
 
 **Open:** Actions → *Admin page access* → *Run workflow* on `main`, pick the
 page and the minutes. Then sign in as `jdwlabs-root` and approve the waiting
-deployment: the account that started the run cannot approve it. The page answers
-within about 2 minutes and closes by itself. A Discord notice is posted.
+deployment within 30 minutes: later approvals open nothing, and the account that
+started the run cannot approve it. The page answers within about 2 minutes and
+closes by itself. A Discord notice is posted.
 
 Vault is not among the pages; it is only for the private network. The workflow
 still lists `vault`, but an approved request for it opens nothing: the cluster
@@ -253,7 +254,7 @@ on the first run, and the switch ignores the unapproved run:
 | Setting | Value |
 |---|---|
 | Name | `admin-page-access` |
-| Required reviewers | `jdwlabs-root` only, equal to `OWNER_LOGIN` in the switch's `deployment.yaml` |
+| Required reviewers | `jdwlabs-root` only, the account in `OWNER_LOGIN` and `OWNER_ID` in the switch's `deployment.yaml` |
 | Prevent self-review | **on**; start runs from another account |
 | Wait timer | 0 |
 | Allow administrators to bypass configured protection rules | **off**; GitHub's default is on (a bypassed run has no approval and is ignored) |
@@ -261,8 +262,41 @@ on the first run, and the switch ignores the unapproved run:
 | Custom protection rules | none |
 | Environment secrets and variables | none |
 
-`OWNER_LOGIN` is the only setting in this repo that names the approver. Change
-it and the environment's reviewer together.
+**Check before the first use.** Nobody runs the workflow until GitHub shows what
+the table says:
+
+```bash
+gh api repos/jdwlabs/platform/environments/admin-page-access --jq '{can_admins_bypass,
+  deployment_branch_policy, rules: [.protection_rules[] | {type, wait_timer,
+  prevent_self_review, reviewers: [.reviewers[]?.reviewer | {login, id}]}]}'
+gh api repos/jdwlabs/platform/environments/admin-page-access/deployment-branch-policies \
+  --jq '[.branch_policies[] | {type, name}]'
+gh api repos/jdwlabs/platform/environments/admin-page-access/deployment_protection_rules \
+  --jq .total_count
+```
+
+Expect `can_admins_bypass` false, `custom_branch_policies` true, `jdwlabs-root`
+(278698442) as the only reviewer with `prevent_self_review` true, no `wait_timer`
+rule, one policy: branch `main`, and `0` custom protection rules. A `404` means
+the environment does not exist yet.
+
+To change the approver, change `OWNER_LOGIN`, `OWNER_ID` (`gh api users/<login>
+--jq .id`), the environment's reviewer and the `AdminPageOpen` alert text together.
+
+**Before putting a released digest in `deployment.yaml`,** check that it was built
+from `main`. Anyone with write access can push a release tag on another commit, or
+push the same version again:
+
+```bash
+gh run list -R jdwlabs/platform --workflow release-admin-page-switch.yml \
+  --json databaseId,headBranch,headSha,conclusion
+git fetch origin refs/heads/main && git merge-base --is-ancestor <headSha> FETCH_HEAD && echo on main
+gh run view <databaseId> -R jdwlabs/platform --log | grep 'Resolve pushed digest' \
+  | grep -m1 -o '"digest": *"sha256:[0-9a-f]*"'
+```
+
+Use the digest printed by the run whose commit is on `main`, never the one the
+registry currently shows for the tag.
 
 **Trial, while Grafana still has its permanent route:** open `grafana-trial`
 for 30 minutes and browse to `https://grafana-trial.jdwlabs.com` from a phone
@@ -288,7 +322,7 @@ works. Past its limit a page is not opened again.
 
 | Symptom | Cause |
 |---|---|
-| Run succeeded, nothing opens | Not approved by `OWNER_LOGIN`, not from `main`, or the run is a re-run |
+| Run succeeded, nothing opens | Not approved by the account in `OWNER_LOGIN` and `OWNER_ID`, approved more than 30 minutes after the request, not from `main`, or the run is a re-run |
 | `approved in the future` in the log | The cluster clock is more than 2 minutes behind GitHub's; the page opens once it catches up |
 | `refusing to open` in the log | The pod lacks `POD_NAME` or `POD_UID` |
 | `403 rate limit exceeded` in the log | Unauthenticated GitHub allows 60 requests an hour per source address, shared by everything behind the home connection |
