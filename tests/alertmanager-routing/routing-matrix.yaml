@@ -335,3 +335,19 @@ cases:
     labels:
       alertname: SomeUnlabelledAlert
     receivers: ['discord']
+
+  # An admin page opening is a notice to a human, so it must reach Discord and
+  # must not start an automated investigation.
+  - name: an admin page opening is posted to Discord only
+    labels:
+      alertname: AdminPageOpen
+      severity: info
+      namespace: admin-switch
+    receivers: ['discord']
+
+  # The canary for both route alerts, so it pages the same way they do.
+  - name: missing admin route metrics page like any critical platform alert
+    labels:
+      alertname: AdminPageRouteMetricsMissing
+      severity: critical
+    receivers: ['ai-sre', 'discord']

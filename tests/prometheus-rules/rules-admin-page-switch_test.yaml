@@ -1,0 +1,244 @@
+rule_files:
+  - rules/admin-page-switch-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # A route created at t=0 and due at 30m, left behind with the controller gone.
+  - name: a route left past its limit pages, with or without the controller
+    interval: 1m
+    input_series:
+      - series: 'kube_httproute_temporary_expires{namespace="admin-switch", name="grafana", run_id="7"}'
+        values: '1800x200'
+      - series: 'kube_httproute_created{namespace="admin-switch", name="grafana", run_id="7"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 39m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: admin-switch
+              name: grafana
+              run_id: "7"
+            exp_annotations:
+              summary: "Admin page 'grafana' is still public past its limit"
+              description: "The temporary route admin-switch/grafana should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute grafana."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+      - eval_time: 5m
+        alertname: AdminPageOpen
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: admin-switch
+              name: grafana
+              run_id: "7"
+            exp_annotations:
+              summary: "Admin page 'grafana' is open to the internet"
+              description: "A temporary public route for grafana exists from run 7. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: a route with no expiry still pages once it is older than the longest window
+    interval: 1m
+    input_series:
+      - series: 'kube_httproute_created{namespace="admin-switch", name="argocd"}'
+        values: '0x200'
+      - series: 'kube_httproute_created{namespace="argocd", name="argocd"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 129m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts: []
+      - eval_time: 131m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: admin-switch
+              name: argocd
+            exp_annotations:
+              summary: "Admin page 'argocd' is still public past its limit"
+              description: "The temporary route admin-switch/argocd should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute argocd."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: nothing fires for a healthy, closed switch
+    interval: 1m
+    input_series:
+      - series: 'up{job="admin-page-switch"}'
+        values: '1x120'
+      - series: 'admin_switch_start_timestamp_seconds{job="admin-page-switch"}'
+        values: '0x120'
+      - series: 'admin_switch_github_last_success_timestamp_seconds{job="admin-page-switch"}'
+        values: '0+60x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: AdminPageSwitchDown
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: AdminPageSwitchGitHubReadsFailing
+        exp_alerts: []
+      - eval_time: 120m
+        alertname: AdminPageOpen
+        exp_alerts: []
+
+  - name: a missing or unscrapeable controller pages
+    interval: 1m
+    input_series:
+      - series: 'up{job="admin-page-switch"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: AdminPageSwitchDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: AdminPageSwitchDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "The admin page switch is down"
+              description: "No page can be opened, and an open page will not be closed. Check the pod in admin-switch and delete any HTTPRoute there by hand. A page whose request is still in its window opens again when the switch returns, so also run the workflow with close all."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  # Reads succeed until minute 10, then stop.
+  - name: GitHub reads failing for 30 minutes
+    interval: 1m
+    input_series:
+      - series: 'admin_switch_start_timestamp_seconds{job="admin-page-switch"}'
+        values: '0x60'
+      - series: 'admin_switch_github_last_success_timestamp_seconds{job="admin-page-switch"}'
+        values: '0+60x10 600x50'
+    alert_rule_test:
+      - eval_time: 39m
+        alertname: AdminPageSwitchGitHubReadsFailing
+        exp_alerts: []
+      - eval_time: 41m
+        alertname: AdminPageSwitchGitHubReadsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: admin-page-switch
+            exp_annotations:
+              summary: "The admin page switch has not read GitHub for 30 minutes"
+              description: "Requests are not being acted on, including close all. Open pages still close at their own limit. Check the pod's logs for the GitHub error, most likely the hourly unauthenticated rate limit."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: a controller that never reached GitHub
+    interval: 1m
+    input_series:
+      - series: 'admin_switch_start_timestamp_seconds{job="admin-page-switch"}'
+        values: '0x60'
+      - series: 'admin_switch_github_last_success_timestamp_seconds{job="admin-page-switch"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 31m
+        alertname: AdminPageSwitchGitHubReadsFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: admin-page-switch
+            exp_annotations:
+              summary: "The admin page switch has not read GitHub for 30 minutes"
+              description: "Requests are not being acted on, including close all. Open pages still close at their own limit. Check the pod's logs for the GitHub error, most likely the hourly unauthenticated rate limit."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  # The export drops an expiry it cannot read, so the notice must not hang on it.
+  - name: a route whose expiry is "x" is still announced and still overdue
+    interval: 1m
+    input_series:
+      - series: 'kube_httproute_created{namespace="admin-switch", name="grafana"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AdminPageOpen
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: admin-switch
+              name: grafana
+            exp_annotations:
+              summary: "Admin page 'grafana' is open to the internet"
+              description: "A temporary public route for grafana exists. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+      - eval_time: 131m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: admin-switch
+              name: grafana
+            exp_annotations:
+              summary: "Admin page 'grafana' is still public past its limit"
+              description: "The temporary route admin-switch/grafana should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute grafana."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: a route with an expiry in 2099 is still announced and still overdue
+    interval: 1m
+    input_series:
+      - series: 'kube_httproute_temporary_expires{namespace="admin-switch", name="grafana", run_id="9"}'
+        values: '4070908800x200'
+      - series: 'kube_httproute_created{namespace="admin-switch", name="grafana", run_id="9"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: AdminPageOpen
+        exp_alerts:
+          - exp_labels:
+              severity: info
+              namespace: admin-switch
+              name: grafana
+              run_id: "9"
+            exp_annotations:
+              summary: "Admin page 'grafana' is open to the internet"
+              description: "A temporary public route for grafana exists from run 9. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+      - eval_time: 131m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: admin-switch
+              name: grafana
+              run_id: "9"
+            exp_annotations:
+              summary: "Admin page 'grafana' is still public past its limit"
+              description: "The temporary route admin-switch/grafana should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute grafana."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: the route metrics going missing pages
+    interval: 1m
+    input_series:
+      - series: 'up{job="admin-page-switch"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: AdminPageRouteMetricsMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: AdminPageRouteMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Route metrics are missing"
+              description: "kube-state-metrics exports no HTTPRoute at all, so an open or overdue admin page would raise no alert. Check its logs, its permission to list httproutes and its custom resource config."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+  - name: permanent routes alone raise nothing
+    interval: 1m
+    input_series:
+      - series: 'kube_httproute_created{namespace="monitoring", name="grafana"}'
+        values: '0x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: AdminPageRouteMetricsMissing
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: AdminPageOpen
+        exp_alerts: []
+      - eval_time: 180m
+        alertname: AdminPageOpenPastLimit
+        exp_alerts: []

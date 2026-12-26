@@ -1,0 +1,84 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: admin-page-switch-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: admin-page-switch
+      rules:
+        # A notice of each opening, not a fault: anyone holding the owner's
+        # GitHub login could open a page, and this is how that gets noticed.
+        # info with no tenant reaches the default Discord receiver only. Built
+        # on the route's existence, since an expiry that cannot be read is not
+        # exported; run_id, where readable, makes every opening its own
+        # notification.
+        - alert: AdminPageOpen
+          expr: kube_httproute_created{namespace="admin-switch"}
+          labels:
+            severity: info
+          annotations:
+            summary: "Admin page '{{ $labels.name }}' is open to the internet"
+            description: "A temporary public route for {{ $labels.name }} exists{{ with $labels.run_id }} from run {{ . }}{{ end }}. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+        # The two alerts above and below say nothing if the export stops.
+        # Permanent routes always exist, so none at all means it is broken.
+        - alert: AdminPageRouteMetricsMissing
+          expr: absent(kube_httproute_created)
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Route metrics are missing"
+            description: "kube-state-metrics exports no HTTPRoute at all, so an open or overdue admin page would raise no alert. Check its logs, its permission to list httproutes and its custom resource config."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+        # Built on kube-state-metrics so it fires when the controller is dead.
+        # The age arm covers a route whose expiry is missing or was rewritten:
+        # none may be older than the longest window.
+        - alert: AdminPageOpenPastLimit
+          expr: |
+            (time() - kube_httproute_temporary_expires{namespace="admin-switch"} > 600)
+            or on (namespace, name)
+            (time() - kube_httproute_created{namespace="admin-switch"} > 7800)
+          labels:
+            severity: critical
+          annotations:
+            summary: "Admin page '{{ $labels.name }}' is still public past its limit"
+            description: "The temporary route admin-switch/{{ $labels.name }} should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute {{ $labels.name }}."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+        - alert: AdminPageSwitchDown
+          expr: |
+            absent(up{job="admin-page-switch"} == 1)
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The admin page switch is down"
+            description: "No page can be opened, and an open page will not be closed. Check the pod in admin-switch and delete any HTTPRoute there by hand. A page whose request is still in its window opens again when the switch returns, so also run the workflow with close all."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+        # Measured from start-up until the first success, so a pod that has
+        # never reached GitHub is caught too.
+        - alert: AdminPageSwitchGitHubReadsFailing
+          expr: |
+            time() - (admin_switch_github_last_success_timestamp_seconds > 0 or admin_switch_start_timestamp_seconds) > 1800
+          labels:
+            severity: critical
+          annotations:
+            summary: "The admin page switch has not read GitHub for 30 minutes"
+            description: "Requests are not being acted on, including close all. Open pages still close at their own limit. Check the pod's logs for the GitHub error, most likely the hourly unauthenticated rate limit."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
+
+        # Kubernetes errors mean the controller cannot open or, worse, close.
+        - alert: AdminPageSwitchCannotWriteRoutes
+          expr: increase(admin_switch_errors_total{source="kubernetes"}[15m]) > 3
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The admin page switch is failing to manage its routes"
+            description: "Kubernetes API calls have kept failing for 15 minutes. An open page may not close on time."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
