@@ -1,0 +1,769 @@
+# Unit tests for the fwb:*:ok recording rules: 1 is good, 0 is bad, and no
+# sample means unknown. Every case that expects `exp_samples: []` is asserting
+# that missing evidence cannot read as good.
+#
+# A counter-shaped series ('0+60x200' at 1m) stands for a timestamp gauge that
+# keeps advancing; a flat one for a measurement that stopped.
+rule_files:
+  - rules/jdwillmsen-tenant-alerts.yaml
+evaluation_interval: 1m
+tests:
+  # ---- join ----------------------------------------------------------------
+  - interval: 1m
+    name: join is good while the probe succeeds, and unknown once the probe is gone
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '1x30 stale'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0+60x30 stale'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 20m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:join:ok
+        eval_time: 40m
+        exp_samples: []
+
+  - interval: 1m
+    name: join is bad when the probe says no, and unknown without a last-success time
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0x20 stale'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:join:ok
+        eval_time: 28m
+        exp_samples: []
+
+  # The gauge keeps its last value if the probe loop stops. 180 s old still
+  # counts, one more minute does not.
+  - interval: 1m
+    name: a stale joinable reading is bad
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '1x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0+60x10 600x20'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 13m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:join:ok
+        eval_time: 14m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: a last-success time more than a minute in the future is bad
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '1x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '3600x30'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: a nightly restart reads bad for the minute nobody can join, then good
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '1x10 0 1x10'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0+60x10 600 720+60x9'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 11m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:join:ok
+        eval_time: 12m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  # Two probe pods overlap during a rolling update. Each is judged on its own
+  # pair of gauges, and any one that says no wins.
+  - interval: 1m
+    name: one probe pod's joinable is never paired with another's fresh time
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",pod="a"}'
+        values: '1x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",pod="a"}'
+        values: '0x30'
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",pod="b"}'
+        values: '0x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",pod="b"}'
+        values: '0+60x30'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 20m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: two probe pods that both see a join are good
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",pod="a"}'
+        values: '1x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",pod="a"}'
+        values: '0+60x30'
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",pod="b"}'
+        values: '1x30'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",pod="b"}'
+        values: '0+60x30'
+    promql_expr_test:
+      - expr: fwb:join:ok
+        eval_time: 20m
+        exp_samples:
+          - labels: 'fwb:join:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  # ---- world data ----------------------------------------------------------
+  - interval: 1m
+    name: world is good with no loss, a quiet console and a recent count
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x200'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x200'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x200'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 180m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  - interval: 1m
+    name: a lost chunk in one dimension is bad, and stays bad across a map restart
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x200'
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="nether",instance="m"}'
+        values: '3x20 stale'
+      # A replacement pod that reads zero does not erase what the last one saw.
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="nether",instance="n"}'
+        values: '_x22 0x178'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x200'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x200'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:world:ok
+        eval_time: 30m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: reported corruption stays bad for 6h after the console goes away
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x500'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x10 1x5 stale'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x500'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 2h
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:world:ok
+        eval_time: 7h
+        exp_samples: []
+
+  # Each alert is bad evidence by itself, whatever the gauges say.
+  - interval: 1m
+    name: a firing data-loss alert beats gauges that all read healthy
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x60'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x60'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x60'
+      - series: 'ALERTS{alertname="JdwillmsenMinecraftWorldGuardHeld",alertstate="firing",namespace="jdwillmsen-prd",severity="critical"}'
+        values: '_x10 1x9 stale'
+      - series: 'ALERTS{alertname="JdwillmsenMinecraftWorldChunkCountDropped",alertstate="firing",namespace="jdwillmsen-prd",severity="critical"}'
+        values: '_x30 1x9 stale'
+      - series: 'ALERTS{alertname="JdwillmsenMinecraftWorldGuardHeld",alertstate="pending",namespace="jdwillmsen-prd",severity="critical"}'
+        values: '_x50 1x9'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 15m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:world:ok
+        eval_time: 35m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:world:ok
+        eval_time: 55m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  - interval: 1m
+    name: a count older than 2h is unknown, and a new map pod's zero is not stale
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x300'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x300'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x60 0x240'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 90m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:world:ok
+        eval_time: 4h
+        exp_samples: []
+
+  # A replaced server pod takes the console bridge with it.
+  - interval: 1m
+    name: world is unknown while the console, the map or the count is absent
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x20 stale _x9 0x30'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x10 stale _x3 0x45'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x60'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 13m
+        exp_samples: []
+      - expr: fwb:world:ok
+        eval_time: 18m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:world:ok
+        eval_time: 25m
+        exp_samples: []
+
+  - interval: 1m
+    name: bad evidence from one map or console pod beats another's healthy reading
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",pod="m"}'
+        values: '0x60'
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",pod="n"}'
+        values: '_x30 2x30'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",pod="s"}'
+        values: '0x60'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",pod="t"}'
+        values: '1x10 stale'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",pod="m"}'
+        values: '0+60x60'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 5m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:world:ok
+        eval_time: 45m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  # ---- backup --------------------------------------------------------------
+  - interval: 1m
+    name: a recent, quiesced, whole archive is good, and too old is bad
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x3000'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x3000'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x3000'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '899063066x3000'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x3000'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x3000'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x3000'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x3000'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x3000'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 47h
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:backup:ok
+        eval_time: 49h
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  # Bad wins even when another gauge the good verdict needs is missing.
+  - interval: 1m
+    name: an unquiesced or short archive is bad with other gauges absent
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x20 stale'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '_x30 100000x30'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '_x30 162904x30'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '_x30 1x30'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '_x30 0x30'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+      - expr: fwb:backup:ok
+        eval_time: 40m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  # The exporter serves zeros when it has no state; that is not a verdict.
+  - interval: 1m
+    name: backup is unknown with no reported state, a missing gauge, or no exporter
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x10 1x20 stale'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x30 stale'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x30 stale'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x10 899063066x20 stale'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x30 stale'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 5m
+        exp_samples: []
+      # chunk gauges never published
+      - expr: fwb:backup:ok
+        eval_time: 20m
+        exp_samples: []
+      - expr: fwb:backup:ok
+        eval_time: 40m
+        exp_samples: []
+
+  # A rolling exporter leaves two pods up, and the new one serves zeros until
+  # it has read the state. Only a pod reporting state is evidence.
+  - interval: 1m
+    name: a pod with no state does not speak for or against one that has it
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '900x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '100x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '100x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 20m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  - interval: 1m
+    name: a pod serving only placeholder zeros gives no verdict
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 20m
+        exp_samples: []
+
+  - interval: 1m
+    name: a reporting pod with a bad archive is bad beside a pod with no state
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '900x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '100x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '100x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 20m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: good needs every gauge from the same pod
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '900x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '100x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="a"}'
+        values: '0x60'
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '900x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '100x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '100x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",pod="b"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 20m
+        exp_samples: []
+
+  # The chunk count then belongs to an older archive, so the newest one has
+  # not been checked against it. Nothing says it is bad either.
+  - interval: 1m
+    name: an archive nobody counted is unknown, not good
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '899063066x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x20 0x39'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:backup:ok
+        eval_time: 30m
+        exp_samples: []
+
+  # The per-archive numbers are carried over from an earlier run.
+  - interval: 1m
+    name: a failed retention step is unknown, not good
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '899063066x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x20 1x39'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+      - expr: fwb:backup:ok
+        eval_time: 30m
+        exp_samples: []
+
+  # Age, size and quiescence come from the run itself, so they still count.
+  - interval: 1m
+    name: an unquiesced archive is bad even when nobody counted it
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '899063066x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 0
+
+  - interval: 1m
+    name: a backup time more than a minute in the future is not good
+    input_series:
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1860x60'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x60'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '899063066x60'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162904x60'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x60'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: fwb:backup:ok
+        eval_time: 29m
+        exp_samples: []
+      - expr: fwb:backup:ok
+        eval_time: 30m
+        exp_samples:
+          - labels: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  - interval: 1m
+    name: a census time more than a minute in the future is not good
+    input_series:
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0x60'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0x60'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '1860x60'
+    promql_expr_test:
+      - expr: fwb:world:ok
+        eval_time: 29m
+        exp_samples: []
+      - expr: fwb:world:ok
+        eval_time: 30m
+        exp_samples:
+          - labels: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+            value: 1
+
+  # ---- 11-15 December 2026 -------------------------------------------------
+  # A node reboot, the world guard holding the server for missing tables, and
+  # a restore four days later. t=0 is 11 Dec 05:00 UTC: the hold starts at
+  # 1h40m and the restore lands at 97h20m. The nightly archives at 23h, 47h,
+  # 71h and 95h were taken unquiesced; 119h is the first good one after.
+  - interval: 1m
+    name: the December outage never reads good while the world was held
+    input_series:
+      - series: 'mc_joinprobe_joinable{namespace="jdwillmsen-prd",instance="a"}'
+        values: '1x99 0x5739 1x1760'
+      - series: 'mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd",instance="a"}'
+        values: '0+60x99 5940x5739 350400+60x1760'
+      - series: 'mcmap_world_chunks_lost{namespace="jdwillmsen-prd",dimension="overworld",instance="m"}'
+        values: '0x7600'
+      - series: 'mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd",instance="m"}'
+        values: '0+60x99 5940x5739 350400+60x1760'
+      - series: 'mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd",instance="s"}'
+        values: '0x99 stale _x5738 0x1760'
+      - series: 'ALERTS{alertname="JdwillmsenMinecraftWorldGuardHeld",alertstate="firing",namespace="jdwillmsen-prd",severity="critical"}'
+        values: '_x103 1x5735 stale'
+      - series: 'backup_state_reported{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x7600'
+      - series: 'backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x1379 82800x1439 169200x1439 255600x1439 342000x1439 428400x460'
+      - series: 'backup_max_age_seconds{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '172800x7600'
+      - series: 'backup_last_artifact_bytes{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '912078591x1379 890302853x5759 899063066x460'
+      - series: 'backup_last_artifact_quiesced{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x1379 0x5759 1x460'
+      - series: 'backup_last_artifact_chunks{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162903x7600'
+      - series: 'backup_archive_chunks_max{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '162903x7600'
+      - series: 'backup_newest_archive_counted{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '1x7600'
+      - series: 'backup_retention_failed{namespace="jdwillmsen-prd",backup_job="jdwillmsen-minecraft-fwb-prd-backup",artifact="world",instance="e"}'
+        values: '0x7600'
+    promql_expr_test:
+      # before
+      - expr: 'fwb:join:ok + 10 * fwb:world:ok + 100 * fwb:backup:ok'
+        eval_time: 90m
+        exp_samples:
+          - labels: '{namespace="jdwillmsen-prd"}'
+            value: 111
+      # guard not yet alerting: nothing to call it bad with, and not good
+      - expr: fwb:world:ok
+        eval_time: 101m
+        exp_samples: []
+      # held; the last archive predates the damage
+      - expr: 'fwb:join:ok + 10 * fwb:world:ok + 100 * fwb:backup:ok'
+        eval_time: 3h
+        exp_samples:
+          - labels: '{namespace="jdwillmsen-prd"}'
+            value: 100
+      - expr: 'fwb:join:ok + 10 * fwb:world:ok + 100 * fwb:backup:ok'
+        eval_time: 48h
+        exp_samples:
+          - labels: '{namespace="jdwillmsen-prd"}'
+            value: 0
+      # restored; the newest archive is still the unquiesced one
+      - expr: 'fwb:join:ok + 10 * fwb:world:ok + 100 * fwb:backup:ok'
+        eval_time: 100h
+        exp_samples:
+          - labels: '{namespace="jdwillmsen-prd"}'
+            value: 11
+      - expr: 'fwb:join:ok + 10 * fwb:world:ok + 100 * fwb:backup:ok'
+        eval_time: 120h
+        exp_samples:
+          - labels: '{namespace="jdwillmsen-prd"}'
+            value: 111
+      # Join and world over the whole hold: never once good.
+      - expr: 'count_over_time((fwb:join:ok == 1)[95h:5m] @ 349200)'
+        eval_time: 120h
+        exp_samples: []
+      - expr: 'count_over_time((fwb:world:ok == 1)[95h:5m] @ 349200)'
+        eval_time: 120h
+        exp_samples: []

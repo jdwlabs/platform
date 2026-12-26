@@ -1040,3 +1040,86 @@ spec:
               the candidate pod missing its 60s reporting budget, which this rule's four-hour threshold already
               tolerates.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+    # One verdict each for "can players join", "is the world intact" and "is
+    # the backup good": 1 good, 0 bad, no sample unknown. Readers must treat
+    # no sample as not good.
+    - name: fwb-status-signals
+      rules:
+        # The same test and limits as the chart's heartbeat: the gauge keeps
+        # its last value if the probe loop stops, so only its age says it
+        # still means anything. Each pod is judged on its own pair, so one
+        # pod's "joinable" cannot borrow another's fresh time, and any pod
+        # that says no wins. It checks signaling from inside the network,
+        # not gameplay UDP or a login.
+        - record: fwb:join:ok
+          expr: |
+            min by (namespace) (
+              (mc_joinprobe_joinable{namespace="jdwillmsen-prd"} == bool 1)
+                * (time() - mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd"} <= bool 180)
+                * (time() - mc_joinprobe_last_joinable_timestamp_seconds{namespace="jdwillmsen-prd"} >= bool -60)
+            )
+
+        # The bad branch comes first so `or` can never let the good one
+        # overwrite it. It needs only one piece of evidence; the good branch
+        # needs all of them. A held server has no console bridge, so it can
+        # never satisfy the good branch even before an alert fires.
+        - record: fwb:world:ok
+          expr: |
+            0 * group by (namespace) (
+              max_over_time(mcmap_world_chunks_lost{namespace="jdwillmsen-prd"}[25m]) > 0
+              or
+              max_over_time(mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd"}[6h]) > 0
+              or
+              ALERTS{namespace="jdwillmsen-prd", alertstate="firing", alertname=~"JdwillmsenMinecraft(WorldChunksLost|WorldChunkCountDropped|WorldCorruptionReported|WorldGuardHeld)"}
+            )
+            or
+            group by (namespace) (mcmap_world_chunks_lost{namespace="jdwillmsen-prd"})
+              and on (namespace)
+            (mc_console_bridge_world_corruption_detected{namespace="jdwillmsen-prd"} == 0)
+              and on (namespace)
+            # The newest time over the window, not the current sample: a map
+            # pod that has just started exports zero until its first count.
+            # A time more than a minute ahead is a broken clock, not a fresh count.
+            ((time() - max by (namespace) (max_over_time(mcmap_world_census_last_success_timestamp_seconds{namespace="jdwillmsen-prd"}[2h])) >= -60) < 7200)
+
+        # A verified archive, not a tested restore. An exporter pod with no
+        # state serves zeros, so only a pod whose own state gauge reads 1 is
+        # evidence: no on() clause, which keeps every match inside one pod
+        # while two overlap in a rollout. Good needs all of it from one pod.
+        # An uncounted newest archive, or a failed retention step, leaves the
+        # chunk numbers describing an earlier archive: unknown, since nothing
+        # shows the new one is bad. Age, size and quiescence still can.
+        - record: fwb:backup:ok
+          expr: |
+            0 * group by (namespace) (
+              (
+                time() - backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+                  >= backup_max_age_seconds{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+                or
+                backup_last_artifact_bytes{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} <= 0
+                or
+                backup_last_artifact_quiesced{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 0
+                or
+                backup_last_artifact_chunks{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+                  < 0.98 * backup_archive_chunks_max{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+              )
+              and backup_state_reported{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 1
+            )
+            or
+            group by (namespace) (
+              (
+                time() - backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+                  < backup_max_age_seconds{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+              )
+              and backup_last_artifact_bytes{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} > 0
+              and backup_last_artifact_quiesced{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 1
+              and (
+                backup_last_artifact_chunks{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+                  >= 0.98 * backup_archive_chunks_max{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"}
+              )
+              and backup_last_success_timestamp_seconds{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} <= time() + 60
+              and backup_newest_archive_counted{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 1
+              and backup_retention_failed{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 0
+              and backup_state_reported{namespace="jdwillmsen-prd", backup_job="jdwillmsen-minecraft-fwb-prd-backup", artifact="world"} == 1
+            )
