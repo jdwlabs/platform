@@ -1,0 +1,51 @@
+rule_files:
+  - rules/ai-sre-relay-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: drive alerts alone, re-notified every 120h, do not make the relay look dead
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x601'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0 1+0x600'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+0x601'
+      - series: 'ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing",severity="critical",host="pve2"}'
+        values: '1+0x601'
+      - series: 'ALERTS{alertname="HardwareHostNvmeWearMetricsMissing",alertstate="firing",severity="warning",host="pve3"}'
+        values: '1+0x601'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: AiSreRelayProcessingNothing
+        exp_alerts: []
+      - eval_time: 10h
+        alertname: AiSreRelayProcessingNothing
+        exp_alerts: []
+
+  - name: another alert firing beside a drive alert still counts
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x601'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0 1+0x600'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+0x601'
+      - series: 'ALERTS{alertname="HardwareHostNvmeFailing",alertstate="firing",severity="critical",host="pve2"}'
+        values: '1+0x601'
+      - series: 'ALERTS{alertname="HardwareHostUnreachable",alertstate="firing",severity="critical",host="pve4"}'
+        values: '1+0x601'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiSreRelayProcessingNothing",alertstate="firing"})
+        eval_time: 7h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="AiSreRelayProcessingNothing",alertstate="firing"})
+        eval_time: 10h
+        exp_samples:
+          - labels: '{}'
+            value: 1
