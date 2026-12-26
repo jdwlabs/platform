@@ -1,0 +1,12 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: admin-page-switch
+  namespace: admin-switch
+spec:
+  selector:
+    matchLabels:
+      app: admin-page-switch
+  endpoints:
+    - port: metrics
+      interval: 60s

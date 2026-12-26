@@ -1,0 +1,63 @@
+# Each grant lets a route in admin-switch reach exactly one Service. Without a
+# grant a backend does not resolve, so a page with none here (the raw database
+# login, for one) cannot be opened from that namespace whatever creates the
+# route.
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: admin-page-access
+  namespace: monitoring
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: admin-switch
+  to:
+    - group: ""
+      kind: Service
+      name: platform-grafana
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: admin-page-access
+  namespace: argocd
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: admin-switch
+  to:
+    - group: ""
+      kind: Service
+      name: argocd-server
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: admin-page-access
+  namespace: longhorn-system
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: admin-switch
+  to:
+    - group: ""
+      kind: Service
+      name: longhorn-frontend
+---
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: admin-page-access
+  namespace: headlamp
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: admin-switch
+  to:
+    - group: ""
+      kind: Service
+      name: platform-headlamp

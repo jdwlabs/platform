@@ -1,0 +1,39 @@
+# A filter reference cannot cross namespaces, so the temporary Longhorn route
+# needs its own copy of the permanent route's basic auth. If either object is
+# missing the route answers 500, never the unprotected UI.
+apiVersion: gateway.nginx.org/v1alpha1
+kind: AuthenticationFilter
+metadata:
+  name: longhorn-auth
+  namespace: admin-switch
+spec:
+  type: Basic
+  basic:
+    realm: "Authentication Required - Longhorn"
+    secretRef:
+      name: longhorn-auth-credentials
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: longhorn-auth-credentials
+  namespace: admin-switch
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: longhorn-auth-credentials
+    template:
+      type: Opaque
+      data:
+        auth: "{{ .auth }}"
+  data:
+    - secretKey: auth
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        metadataPolicy: None
+        key: longhorn
+        property: htpasswd_string

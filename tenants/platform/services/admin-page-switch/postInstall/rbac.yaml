@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: admin-page-switch
+  namespace: admin-switch
+---
+# A Role, not a ClusterRole: the switch can touch routes here and nowhere else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-page-switch
+  namespace: admin-switch
+rules:
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: admin-page-switch
+  namespace: admin-switch
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: admin-page-switch
+subjects:
+  - kind: ServiceAccount
+    name: admin-page-switch
+    namespace: admin-switch
