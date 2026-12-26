@@ -131,6 +131,7 @@ Traffic flows through DNS ➜ Router (NAT) ➜ HAProxy ➜ NGINX Gateway Fabric 
 │       HAProxy (Static IP, bare-metal)       │
 │                                             │
 │         :80/:443  ➜  nginx-gateway          │
+│         :8443     ➜  internal gateway (LAN) │
 │         :6443     ➜  Kubernetes API         │
 │           :50000    ➜  Talos API            │
 │         :9000     ➜  HAProxy stats          │
@@ -194,3 +195,4 @@ graph TB
 | **HAProxy** | External Load Balancer (Bare-metal) |
 | **NGINX Gateway** | Gateway API Controller (DaemonSet) |
 | **HTTPRoute** | Per-service host-based routing |
+| **Internal gateway** | Second Gateway, one replica, on HAProxy `:8443` (LAN and tailnet sources only), not forwarded by the router: admin pages for the LAN and tailnet ([OPERATIONS.md §1.5](OPERATIONS.md#15-internal-gateway-lan-and-tailscale-only)) |

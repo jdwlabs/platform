@@ -339,6 +339,37 @@ hand only if none can start.
 The switch needs GitHub and a working cluster. It is not a way back into a
 broken one.
 
+### 1.5 Internal gateway (LAN and Tailscale only)
+
+Admin pages move to a second Gateway, `nginx-gateway/internal-gateway`, with
+its own one-replica data plane. It currently carries `vault.jdwlabs.com`.
+
+```
+https://vault.jdwlabs.com:8443
+client ──▶ HAProxy 192.168.1.199:8443 ──▶ NodePort 30643 ──▶ internal gateway
+```
+
+The router forwards neither port. HAProxy passes TLS through and accepts only
+LAN and tailnet sources; that frontend is set up in the `infrastructure` repo
+and is off until configured there.
+
+How a device resolves the name:
+
+- **LAN resolver (`192.168.1.199`)**: nothing to do, it already answers every
+  `jdwlabs.com` name with HAProxy.
+- **Tailnet, away from home**: split DNS for `vault.jdwlabs.com` pointing at
+  `192.168.1.199`, and the subnet route accepted.
+- **Neither**: the device gets the public address, which does not lead to this
+  gateway.
+
+**Without HAProxy or DNS**, or with this gateway down:
+`kubectl -n vault port-forward svc/platform-vault-ui 8200`, then
+`http://127.0.0.1:8200`.
+
+Only the `vault` namespace can attach a route, and only for that hostname.
+Adding another page means widening the listener in
+`tenants/platform/services/nginx-gateway-fabric/postInstall/gateway-internal.yaml`.
+
 ## 2. Vault lifecycle
 
 **Unseal after pod restart:**
