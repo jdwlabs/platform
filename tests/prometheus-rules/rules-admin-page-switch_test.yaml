@@ -38,7 +38,7 @@ tests:
               run_id: "7"
             exp_annotations:
               summary: "Admin page 'grafana' is open to the internet"
-              description: "A temporary public route for grafana exists from run 7. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              description: "A temporary public route for grafana exists from run 7. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who can sign in to GitHub as jdwlabs-root."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
 
   - name: a route with no expiry still pages once it is older than the longest window
@@ -161,7 +161,7 @@ tests:
               name: grafana
             exp_annotations:
               summary: "Admin page 'grafana' is open to the internet"
-              description: "A temporary public route for grafana exists. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              description: "A temporary public route for grafana exists. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who can sign in to GitHub as jdwlabs-root."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
       - eval_time: 131m
         alertname: AdminPageOpenPastLimit
@@ -193,7 +193,7 @@ tests:
               run_id: "9"
             exp_annotations:
               summary: "Admin page 'grafana' is open to the internet"
-              description: "A temporary public route for grafana exists from run 9. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who holds your GitHub login."
+              description: "A temporary public route for grafana exists from run 9. It closes itself; if you did not ask for this, run the Admin page access workflow with close all and check who can sign in to GitHub as jdwlabs-root."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
       - eval_time: 131m
         alertname: AdminPageOpenPastLimit

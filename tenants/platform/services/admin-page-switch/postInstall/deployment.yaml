@@ -35,9 +35,12 @@ spec:
           env:
             - name: GITHUB_REPO
               value: jdwlabs/platform
-            # The only login whose approval opens anything.
+            # The only account whose approval opens anything. Both must match:
+            # a login can be reused after a rename, the number cannot.
             - name: OWNER_LOGIN
               value: jdwlabs-root
+            - name: OWNER_ID
+              value: "278698442"
             # Each route is owned by this pod, so Kubernetes removes it if the
             # pod goes and nothing replaces it.
             - name: POD_NAME
