@@ -212,6 +212,96 @@ surface, so they belong to the infrastructure repo alongside the rest of
 the subnet-router runbook, not to this repo. No public `jdwlabs.com` DNS
 record is needed or planned for Proxmox under this decision.
 
+### 1.4 Opening an admin page from the internet
+
+The "Admin page access" workflow opens one admin page on its normal hostname
+for 30, 60 or 120 minutes. Why it is built this way:
+[ADR 0034](adr/0034-on-demand-admin-page-access.md).
+
+**Open:** Actions → *Admin page access* → *Run workflow* on `main`, pick the
+page and the minutes. Then sign in as `jdwlabs-root` and approve the waiting
+deployment: the account that started the run cannot approve it. The page answers
+within about 2 minutes and closes by itself. A Discord notice is posted.
+
+Vault is not among the pages; it is only for the private network. The workflow
+still lists `vault`, but an approved request for it opens nothing: the cluster
+refuses the route, and the switch retries until the window ends, still serving
+the other pages but raising the `AdminPageSwitchCannotWriteRoutes` warning.
+
+**Close now:** run it again with *Close all open pages now* ticked, and approve.
+
+While open, the page is on the internet for everyone, behind its own login
+only. `dbui` is not offered. Do not use *Re-run jobs*: a re-run of an open
+request is ignored and closes its page. A re-run of a close-all counts only once
+it succeeds.
+
+**Closing does not end a connection that is already open.** A live stream, a
+websocket or a pod shell started while the page was open has no upper time
+limit after the close. To end it, delete the `platform-gateway-nginx` pods one
+at a time, waiting for each replacement to be Ready (the DaemonSet recreates
+them; see the `platform-gateway-nginx` row in §5). This also drops every other
+connection through the gateway, and all of the pods must be replaced, since any
+of them may hold it.
+
+**One-time GitHub setup** (Settings → Environments → *New environment*), needed
+before the first run. Without it GitHub creates the environment with no rules
+on the first run, and the switch ignores the unapproved run:
+
+| Setting | Value |
+|---|---|
+| Name | `admin-page-access` |
+| Required reviewers | `jdwlabs-root` only, equal to `OWNER_LOGIN` in the switch's `deployment.yaml` |
+| Prevent self-review | **on**; start runs from another account |
+| Wait timer | 0 |
+| Allow administrators to bypass configured protection rules | **off**; GitHub's default is on (a bypassed run has no approval and is ignored) |
+| Deployment branches and tags | Selected branches and tags → one **branch** rule, `main`; no tag rule |
+| Custom protection rules | none |
+| Environment secrets and variables | none |
+
+`OWNER_LOGIN` is the only setting in this repo that names the approver. Change
+it and the environment's reviewer together.
+
+**Trial, while Grafana still has its permanent route:** open `grafana-trial`
+for 30 minutes and browse to `https://grafana-trial.jdwlabs.com` from a phone
+off Wi-Fi. No DNS or certificate step is needed: the wildcard record already
+resolves the name and the gateway's `*.jdwlabs.com` certificate covers it.
+Check the login, then that it answers 404 after the limit. Run it again and
+use close all. The other names keep resolving to their permanent routes until
+those are removed, because the older route wins a tie, so opening them changes
+nothing until then. Remove `grafana-trial` once the trial has passed.
+
+**When it does not work:**
+
+```bash
+kubectl -n admin-switch get httproute                 # what is open
+kubectl -n admin-switch logs deploy/admin-page-switch # why not
+kubectl -n admin-switch delete httproute --all        # close by hand, see below
+```
+
+**Closing by hand does not last while the request is still in its window:** the
+switch opens the page again at its next poll, about 2 minutes later. To close it
+for good, use close all; deleting the request's workflow run in GitHub also
+works. Past its limit a page is not opened again.
+
+| Symptom | Cause |
+|---|---|
+| Run succeeded, nothing opens | Not approved by `OWNER_LOGIN`, not from `main`, or the run is a re-run |
+| `approved in the future` in the log | The cluster clock is more than 2 minutes behind GitHub's; the page opens once it catches up |
+| `refusing to open` in the log | The pod lacks `POD_NAME` or `POD_UID` |
+| `403 rate limit exceeded` in the log | Unauthenticated GitHub allows 60 requests an hour per source address, shared by everything behind the home connection |
+| Route exists, page answers 500 | Its `ReferenceGrant`, or for Longhorn its auth filter or secret, is missing |
+| `AdminPageOpenPastLimit` | The controller is down or cannot delete: close by hand |
+| `AdminPageRouteMetricsMissing` | kube-state-metrics exports no routes, so the two page alerts are blind: fix it, and check `get httproute` by hand meanwhile |
+
+Each route is owned by the switch's pod, so Kubernetes removes it when the pod
+is deleted. That is not a way to close a page: the replacement pod opens it again
+if the request is still in its window. After a node dies, a replacement pod
+should start elsewhere within several minutes and close the page on time. Close by
+hand only if none can start.
+
+The switch needs GitHub and a working cluster. It is not a way back into a
+broken one.
+
 ## 2. Vault lifecycle
 
 **Unseal after pod restart:**
