@@ -1,0 +1,39 @@
+apiVersion: gateway.nginx.org/v1alpha2
+kind: NginxProxy
+metadata:
+  name: internal-gateway
+  namespace: nginx-gateway
+spec:
+  kubernetes:
+    deployment:
+      replicas: 1
+      container:
+        resources:
+          requests:
+            memory: 96Mi
+          limits:
+            memory: 256Mi
+      pod:
+        affinity:
+          nodeAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+              nodeSelectorTerms:
+                - matchExpressions:
+                    - key: node-role.kubernetes.io/control-plane
+                      operator: DoesNotExist
+                    # The small workers have no file cache to spare. By name, as
+                    # no label tells worker sizes apart.
+                    - key: kubernetes.io/hostname
+                      operator: NotIn
+                      values:
+                        - talos-2qd-v0u
+                        - talos-g1i-e3h
+                        - talos-k3y-y3e
+    service:
+      type: NodePort
+      # Cluster, unlike the public data plane: the load balancer sends to every
+      # worker, and the one pod is on only one of them.
+      externalTrafficPolicy: Cluster
+      nodePorts:
+        - listenerPort: 443
+          port: 30643

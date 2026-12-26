@@ -1,0 +1,39 @@
+# Not forwarded by the router, so its pages answer only on the LAN and the
+# tailnet. It takes no plain HTTP, and only the listed namespace can attach.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: internal-gateway
+  namespace: nginx-gateway
+  annotations:
+    # After its NginxProxy: without one the controller builds this from the
+    # public settings, including the public gateway's node ports. Not in the
+    # chart values, which cannot be ordered against that object.
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  gatewayClassName: nginx
+  infrastructure:
+    parametersRef:
+      group: gateway.nginx.org
+      kind: NginxProxy
+      name: internal-gateway
+  listeners:
+    - name: https
+      port: 443
+      protocol: HTTPS
+      hostname: vault.jdwlabs.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: wildcard-jdwlabs-tls
+      allowedRoutes:
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: HTTPRoute
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              kubernetes.io/metadata.name: vault

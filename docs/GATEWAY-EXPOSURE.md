@@ -93,7 +93,18 @@ A route listed there that you did not ask for is an incident.
   (`tenants/platform/services/headlamp/values.yaml`); reduce it unless
   something needs it.
 
-## 6. Keeping this current
+## 6. Internal gateway
+
+`nginx-gateway/internal-gateway` is a second Gateway with its own data plane on
+NodePort `30643`, reached through HAProxy `:8443`, which accepts LAN and tailnet
+sources only. The router forwards neither port. See
+[OPERATIONS.md §1.5](OPERATIONS.md#15-internal-gateway-lan-and-tailscale-only).
+
+| Host | Backend | Auth | Attach rule |
+|------|---------|------|-------------|
+| `vault.jdwlabs.com:8443` | `vault/platform-vault-ui:8200` | App login | HTTPRoute from the `vault` namespace, this hostname only |
+
+## 7. Keeping this current
 
 Add a row whenever an HTTPRoute with a new hostname merges, and re-run the
 probe in §2 after any change to the gateway, HAProxy or an `AuthenticationFilter`.
