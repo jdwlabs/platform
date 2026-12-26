@@ -63,6 +63,11 @@ Vault secrets are seeded by `platformctl bootstrap phase 4`. See
 [TENANT-MODEL.md §Tenant secret seeding](TENANT-MODEL.md#tenant-secret-seeding)
 for the per-tenant paths and env var contract.
 
+A namespace that reads the shared PostgreSQL application logins through the
+`k8s-secret-store` ClusterSecretStore must also be listed in its `conditions`
+(`tenants/platform/services/external-secrets/postInstall/k8s-cluster-secret-store.yaml`);
+ExternalSecrets in other namespaces are refused.
+
 ### Step 7: Open a pull request
 
 - [ ] Validate passes: `platformctl tenants validate tenants/`
