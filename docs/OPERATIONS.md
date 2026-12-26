@@ -915,11 +915,26 @@ filter on those with `| priority="crit"` rather than expecting stream labels.
 > say nothing about that node.
 
 `NodeKernelLogsMissing` names a node whose collector has taken in no kernel
-line for 24h. It counts lines at the `alloy-logs` listener, so it does not
-prove they reached Loki. It stays inactive until some node has sent a line more
-than a day ago, so it starts by itself with the rollout: a day after the first
-node, it names every node still unconfigured. It goes inactive again 14 days after the last
+line for about 15 days (359h, just inside Prometheus retention). It counts
+lines at the `alloy-logs` listener, so it does not prove they reached Loki. It
+stays inactive until some node has sent a line more than a day ago, so it
+starts by itself with the rollout: a day after the first node, it names every
+node still unconfigured. It goes inactive again 15 days after the last
 collector that has counted a line is gone.
+
+The window is long because a healthy node can be silent that long, and a new
+collector pod starts from 0: Talos does not send old lines again. The price is
+that a node whose path breaks after it has sent lines is named only about 15
+days after the last one, and a `NodeKernel*` alert can miss a fault on it in
+that time. After changing a node or the listener, check for new lines yourself
+rather than waiting for this alert. A healthy node silent for longer than the
+window still warns. A rebuilt node that keeps its name is covered by its old
+lines for as long; check it by hand.
+
+If Prometheus ever keeps less than 15 days (its size limit can cut retention
+short), shorten the window with it. Otherwise a node that stops sending is
+never named while its collector pod lives, and a new pod can warn once the old
+lines are gone.
 
 When it fires, or when `{job="integrations/talos/kernel"}` is empty, check in
 order: the node's `talosctl -n <node-ip> get kmsglogconfig -o yaml`, then the

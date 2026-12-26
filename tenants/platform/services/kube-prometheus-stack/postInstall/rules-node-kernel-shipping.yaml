@@ -9,9 +9,12 @@ spec:
     # that sends nothing looks exactly like a healthy one.
     - name: node-kernel-shipping
       rules:
-        # 24h because a healthy kernel can be quiet for long stretches and its
-        # real rate has not been measured. This finds a shipping path that is
-        # broken or was never set up, not a fault in progress.
+        # A healthy node can log nothing for about 15 days, and a new collector
+        # pod starts at 0 because Talos does not send old lines again. So the
+        # window is as long as history allows: 359h, one hour short of the 15d
+        # retention, which leaves data for the 1h lookback behind it. A node
+        # that stops sending is named only that long after its last line, and a
+        # silence longer than that warns even on a healthy node.
         #
         # The second `unless` counts a new collector pod whose first scrape
         # already holds lines, which increase() cannot see.
@@ -19,27 +22,28 @@ spec:
         # The last clause keeps the rule inactive until some node has sent a
         # line more than a day ago. Nodes are configured by hand, one at a
         # time, so before that every node would fire. The day is what a rollout
-        # gets to finish. It disarms again only 14 days after the last collector
-        # that has counted a line is gone.
+        # gets to finish, and a node that never sent a line is named right
+        # after it. It disarms again only 15 days after the last collector that
+        # has counted a line is gone.
         - alert: NodeKernelLogsMissing
           expr: |
             max by (node) (kube_node_info)
             unless on (node) (
-              sum by (node) (increase(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[24h])) > 0
+              sum by (node) (increase(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[359h])) > 0
             )
             unless on (node) (
               sum by (node) (
-                max_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[24h])
-                unless present_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[1h] offset 24h)
+                max_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[359h])
+                unless present_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[1h] offset 359h)
               ) > 0
             )
             and on () (
-              max(max_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[13d] offset 1d)) > 0
+              max(max_over_time(otelcol_exporter_loki_entries_processed{component_id="otelcol.exporter.loki.talos_kernel"}[335h] offset 1d)) > 0
             )
           for: 30m
           labels:
             severity: warning
           annotations:
             summary: "No kernel logs from node {{ $labels.node }}"
-            description: "{{ $labels.node }} has sent no kernel line to its log collector in 24h, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
+            description: "{{ $labels.node }} has sent no kernel line to its log collector in the last 15 days, or never, so the NodeKernel* alerts cannot see it. Check the node's KmsgLogConfig and its alloy-logs pod."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
