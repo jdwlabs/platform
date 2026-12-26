@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Evaluates the LiteLLM Loki alert rules against gateway log lines in a
-# throwaway Loki. Each fixture is one failure shape, so it checks which notices a
+# Evaluates the Loki alert rules in a throwaway Loki: LiteLLM against gateway
+# log lines, Vault against synthetic histories. Each LiteLLM fixture is one failure shape, so it checks which notices a
 # single failed request raises. All but the hand-written near misses were
 # captured from the deployed LiteLLM version against a mock provider.
 set -euo pipefail
@@ -13,4 +13,6 @@ container="$(docker run -d --rm --memory 512m -p 127.0.0.1::3100 "$IMAGE" \
   -config.file=/etc/loki/local-config.yaml -auth.enabled=true)"
 trap 'docker rm -f "$container" >/dev/null' EXIT
 
-python3 "$HERE/check.py" "http://$(docker port "$container" 3100/tcp)"
+base="http://$(docker port "$container" 3100/tcp)"
+python3 "$HERE/check.py" "$base"
+python3 "$HERE/check_vault.py" "$base"
