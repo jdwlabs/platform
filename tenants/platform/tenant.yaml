@@ -514,7 +514,7 @@ services:
   - name: holmes
     chart: holmes
     repo: https://robusta-charts.storage.googleapis.com
-    revision: 0.45.0
+    revision: 0.50.0
     namespace: ai-sre
     postInstall: true
     syncWave: 5
