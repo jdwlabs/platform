@@ -73,6 +73,42 @@ spec:
             summary: "Vault instance {{ $labels.pod }} is sealed"
             description: "Vault {{ $labels.pod }} reports sealed (vault_core_unsealed=0); unseal it to restore secret provisioning via ExternalSecrets."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+        # Requests can hang while health checks and the alerts above stay green,
+        # for example when log output is not being drained. They then pile up
+        # as in flight; the normal level is 1. Each pod is scraped twice, hence
+        # the max.
+        - alert: VaultRequestsStalled
+          expr: max by (namespace, pod) (vault_core_in_flight_requests) > 5
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Vault requests are piling up on {{ $labels.pod }}"
+            description: "{{ $labels.pod }} has had {{ $value }} requests in flight for over 2m, so clients may be hanging even though Vault reports healthy. Check that its log output is being read and that its storage responds."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+        # A Vault that hangs completely answers no scrape either, so the series
+        # the two alerts above read disappear and they clear. Only the job that
+        # covers every pod: the active and standby jobs repeat the same pods.
+        - alert: VaultMetricsUnreachable
+          expr: up{namespace="vault", job="platform-vault"} == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Vault instance {{ $labels.pod }} does not answer its metrics scrape"
+            description: "{{ $labels.pod }} has not answered Prometheus for over 5m, so it may be hung, and the other Vault alerts cannot see it. Check that it still answers requests."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+        # With the scrape target itself gone there is no series left to compare,
+        # and every alert above falls silent.
+        - alert: VaultMetricsTargetMissing
+          expr: absent(up{namespace="vault", job="platform-vault"})
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Prometheus no longer watches Vault"
+            description: "Prometheus has had no Vault scrape target for over 10m, so the other Vault metric alerts cannot fire. Check that the Vault Service and ServiceMonitor still exist and match."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
     - name: node-capacity
       rules:
         - alert: NodeMemoryHigh

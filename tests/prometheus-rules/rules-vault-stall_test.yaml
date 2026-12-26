@@ -1,0 +1,131 @@
+# Unit tests for the alerts on a Vault that stops answering.
+rule_files:
+  - rules/platform-stability-rules.yaml
+evaluation_interval: 1m
+tests:
+  # One request in flight is the scrape itself.
+  - interval: 1m
+    name: normal load stays silent
+    input_series:
+      - series: 'vault_core_in_flight_requests{namespace="vault",pod="platform-vault-0"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: VaultRequestsStalled
+        exp_alerts: []
+
+  - interval: 1m
+    name: exactly five requests is still below the threshold
+    input_series:
+      - series: 'vault_core_in_flight_requests{namespace="vault",pod="platform-vault-0"}'
+        values: '5+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: VaultRequestsStalled
+        exp_alerts: []
+
+  - interval: 1m
+    name: a short burst clears before the for window
+    input_series:
+      - series: 'vault_core_in_flight_requests{namespace="vault",pod="platform-vault-0"}'
+        values: '1 40 40 1+0x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: VaultRequestsStalled
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: VaultRequestsStalled
+        exp_alerts: []
+
+  # Both scrapes of one pod must raise one alert, not two.
+  - interval: 1m
+    name: a pile-up held for two minutes alerts once per pod
+    input_series:
+      - series: 'vault_core_in_flight_requests{namespace="vault",pod="platform-vault-0",service="platform-vault"}'
+        values: '1 1 9+3x10'
+      - series: 'vault_core_in_flight_requests{namespace="vault",pod="platform-vault-0",service="platform-vault-internal"}'
+        values: '1 1 9+3x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: VaultRequestsStalled
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: VaultRequestsStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: vault
+              pod: platform-vault-0
+            exp_annotations:
+              summary: "Vault requests are piling up on platform-vault-0"
+              description: "platform-vault-0 has had 15 requests in flight for over 2m, so clients may be hanging even though Vault reports healthy. Check that its log output is being read and that its storage responds."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+
+  - interval: 1m
+    name: a restart shorter than five minutes stays silent
+    input_series:
+      - series: 'up{namespace="vault",job="platform-vault",pod="platform-vault-0"}'
+        values: '1 1 0 0 0 0 1+0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VaultMetricsUnreachable
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: VaultMetricsUnreachable
+        exp_alerts: []
+
+  # The standby job scrapes the same pod and must not raise a second alert.
+  - interval: 1m
+    name: a pod that stops answering scrapes alerts once
+    input_series:
+      - series: 'up{namespace="vault",job="platform-vault",pod="platform-vault-0"}'
+        values: '1 1 0+0x12'
+      - series: 'up{namespace="vault",job="platform-vault-standby",pod="platform-vault-0"}'
+        values: '1 1 0+0x12'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: VaultMetricsUnreachable
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: VaultMetricsUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: vault
+              job: platform-vault
+              pod: platform-vault-0
+            exp_annotations:
+              summary: "Vault instance platform-vault-0 does not answer its metrics scrape"
+              description: "platform-vault-0 has not answered Prometheus for over 5m, so it may be hung, and the other Vault alerts cannot see it. Check that it still answers requests."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+
+  - interval: 1m
+    name: a scrape target that disappears alerts once
+    input_series:
+      - series: 'up{namespace="vault",job="platform-vault",pod="platform-vault-0"}'
+        values: '1 1 1 stale'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: VaultMetricsTargetMissing
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: VaultMetricsTargetMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: vault
+              job: platform-vault
+            exp_annotations:
+              summary: "Prometheus no longer watches Vault"
+              description: "Prometheus has had no Vault scrape target for over 10m, so the other Vault metric alerts cannot fire. Check that the Vault Service and ServiceMonitor still exist and match."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+
+  - interval: 1m
+    name: a target that exists but fails is not reported as missing
+    input_series:
+      - series: 'up{namespace="vault",job="platform-vault",pod="platform-vault-0"}'
+        values: '0+0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: VaultMetricsTargetMissing
+        exp_alerts: []
