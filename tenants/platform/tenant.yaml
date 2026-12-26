@@ -260,7 +260,7 @@ services:
   - name: vault-config-operator
     chart: vault-config-operator
     repo: https://redhat-cop.github.io/vault-config-operator
-    revision: v1.0.5
+    revision: v1.0.7
     namespace: vault-config-operator
     postInstall: true
     syncWave: 2
