@@ -5,11 +5,12 @@ metadata:
   namespace: monitoring
 spec:
   # Single replica on purpose, unrelated to truenas-graphite-exporter's own
-  # single-replica reasoning (that one is about split Graphite samples). Each
-  # process logs in to the NAS on its own schedule (see
-  # docs/adr/0033), so a second replica would spend a second, independent set of
-  # attempts against the same key for no scrape-coverage benefit, since either
-  # pod alone already answers every scrape.
+  # single-replica reasoning (that one is about split Graphite samples). This
+  # process makes exactly one auth.login_with_api_key call for its entire
+  # lifetime and never retries it (see cli/cmd/truenas-prometheus-exporter/
+  # main.go) — a second replica would spend a second, independent attempt
+  # against the same key for no scrape-coverage benefit, since either pod
+  # alone already answers every scrape.
   replicas: 1
   selector:
     matchLabels:
@@ -27,11 +28,11 @@ spec:
           type: RuntimeDefault
       containers:
         - name: exporter
-          # Digest is the manifest-list index published by
+          # Digest is the real manifest-list index published by
           # .github/workflows/release-truenas-exporter.yml's Docker Hub run
-          # for the truenas-exporter-v0.3.0 git tag. The workflow strips the
-          # git tag's prefix, so the image tag is v0.3.0.
-          image: docker.io/jdwlabs/truenas-prometheus-exporter:v0.3.0@sha256:526968cee1534f8cb01c1958154de33f13d93dc6f4676ed2b7bbaeede080b643
+          # for the truenas-exporter-v0.2.0 git tag, not a placeholder. The
+          # workflow strips the git tag's prefix, so the image tag is v0.2.0.
+          image: docker.io/jdwlabs/truenas-prometheus-exporter:v0.2.0@sha256:eae6e1abf82f052581e71a98df764a1bf3602fdb2391aef533ea6cf90f04b3f8
           env:
             # Port 443, not democratic-csi's driver-config port: the
             # middleware listens for TLS there regardless of what any CSI
@@ -61,16 +62,15 @@ spec:
               memory: 32Mi
             limits:
               memory: 96Mi
-          # TCP, not /metrics: a scrape calls the NAS, so a slow NAS would
-          # fail an HTTP probe and restart the pod, and every restart is another
-          # login attempt.
           livenessProbe:
-            tcpSocket:
+            httpGet:
+              path: /metrics
               port: metrics
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
-            tcpSocket:
+            httpGet:
+              path: /metrics
               port: metrics
             initialDelaySeconds: 5
             periodSeconds: 10
