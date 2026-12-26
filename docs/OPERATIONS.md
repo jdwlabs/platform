@@ -230,6 +230,9 @@ the other pages but raising the `AdminPageSwitchCannotWriteRoutes` warning.
 
 **Close now:** run it again with *Close all open pages now* ticked, and approve.
 
+Headlamp signs in through `argocd.jdwlabs.com` (§1.2). Once Argo CD is off the
+public listener, open `argocd` as well as `headlamp`.
+
 While open, the page is on the internet for everyone, behind its own login
 only. `dbui` is not offered. Do not use *Re-run jobs*: a re-run of an open
 request is ignored and closes its page. A re-run of a close-all counts only once
