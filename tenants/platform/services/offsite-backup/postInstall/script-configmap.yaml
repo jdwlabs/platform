@@ -1,0 +1,264 @@
+# The off-site copy logic lives in a file of its own rather than inline in the
+# CronJob so tests/offsite-sync/run.sh can run the very script that ships, in
+# the pinned rclone image, against local directories standing in for the remotes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: offsite-sync-script
+  namespace: database
+data:
+  offsite-sync.sh: |
+    #!/bin/sh
+    # Copies the newest DB dumps from the primary Drive folder to two encrypted
+    # off-site stores. Each destination is judged on its own: one being down must
+    # not stop the other from being protected, so failures are recorded and the
+    # script exits 0; the publish step turns a recorded failure into a failed Job
+    # after it has published what did verify.
+    set -eu
+
+    : "${RCLONE_CONFIG:?}" "${RESULT_DIR:?}"
+    : "${SRC_PRD:?}" "${SRC_LITELLM:?}"
+    : "${DRIVE_ENABLED:=1}" "${B2_ENABLED:=1}"
+    : "${DRIVE_CRYPT:?}" "${DRIVE_RAW:?}" "${DRIVE_ROOT:?}"
+    : "${B2_CRYPT:?}" "${B2_RAW:?}"
+    : "${DRIVE_DB_KEEP:?}" "${DRIVE_BUDGET_BYTES:?}" "${DRIVE_MIN_FREE_BYTES:?}"
+    : "${B2_BUDGET_BYTES:?}" "${B2_WEEKLY_DAYS:?}" "${B2_MONTHLY_DAYS:?}"
+    : "${MIN_BYTES_PRD:?}" "${MIN_BYTES_LITELLM:?}"
+    : "${DRIVE_MAX_AGE_SECONDS:?}" "${B2_MAX_AGE_SECONDS:?}"
+
+    NOW="$(date -u +%s)"
+    mkdir -p "$RESULT_DIR"
+    : > "$RESULT_DIR/failed"
+
+    note() { echo "$*"; }
+    fail() { echo "FAIL: $*" >&2; echo "$*" >> "$RESULT_DIR/failed"; }
+
+    num() {
+      case "$1" in ''|*[!0-9]*) return 1 ;; esac
+    }
+
+    # Exit 3 is rclone's "directory not found", which for a destination that has
+    # never been written is an empty listing rather than an error. Anything else
+    # non-zero is a real failure and must not read as "nothing there".
+    names() {
+      set +e
+      out="$(rclone lsf "$1" --files-only --max-depth 1 --include "$2")"
+      rc=$?
+      set -e
+      case "$rc" in
+        0) [ -z "$out" ] || printf '%s\n' "$out" | sort ;;
+        3) : ;;
+        *) return "$rc" ;;
+      esac
+    }
+
+    size_of() {
+      set +e
+      out="$(rclone lsf "$1" --files-only --max-depth 1 --format s --include "$2")"
+      rc=$?
+      set -e
+      case "$rc" in
+        0) printf '%s' "$out" ;;
+        3) : ;;
+        *) return "$rc" ;;
+      esac
+    }
+
+    json_num() {
+      tr -d ' \n' | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"
+    }
+
+    used_bytes() {
+      target="$1"
+      shift
+      set +e
+      out="$(rclone size "$target" --json "$@")"
+      rc=$?
+      set -e
+      case "$rc" in
+        0) printf '%s' "$out" | json_num bytes ;;
+        3) echo 0 ;;
+        *) return "$rc" ;;
+      esac
+    }
+
+    # The stamp in the name is when pg_dumpall ran, which is the age that matters
+    # for recovery; upload time says nothing about how much data a restore loses.
+    stamp_epoch() {
+      s="$(printf '%s' "$1" | sed -n 's/^[a-z]*-\([0-9]\{8\}T[0-9]\{6\}Z\)\.sql\.gz$/\1/p')"
+      [ -n "$s" ] || return 1
+      date -u -D '%Y%m%dT%H%M%SZ' -d "$s" +%s
+    }
+
+    prom() {
+      # artifact epoch bytes max_age min_bytes
+      echo "backup_last_success_timestamp_seconds{backup_job=\"offsite-sync\",artifact=\"$1\"} $2"
+      echo "backup_last_artifact_bytes{backup_job=\"offsite-sync\",artifact=\"$1\"} $3"
+      echo "backup_max_age_seconds{backup_job=\"offsite-sync\",artifact=\"$1\"} $4"
+      echo "backup_min_artifact_bytes{backup_job=\"offsite-sync\",artifact=\"$1\"} $5"
+    }
+
+    # --- Drive -----------------------------------------------------------------
+
+    drive_guard() {
+      need="$1"
+      used="$(used_bytes "$DRIVE_RAW")"
+      free="$(rclone about "$DRIVE_ROOT" --json | json_num free)"
+      if ! num "$used" || ! num "$free"; then
+        fail "drive: cannot read folder size ('$used') or free space ('$free'); refusing to upload"
+        return 1
+      fi
+      {
+        echo "offsite_remote_used_bytes{remote=\"drive\"} $used"
+        echo "offsite_remote_free_bytes{remote=\"drive\"} $free"
+      } > "$RESULT_DIR/drive.gauges"
+      if [ $((used + need)) -gt "$DRIVE_BUDGET_BYTES" ]; then
+        fail "drive: $used used + $need to add exceeds the $DRIVE_BUDGET_BYTES byte budget"
+        return 1
+      fi
+      if [ $((free - need)) -lt "$DRIVE_MIN_FREE_BYTES" ]; then
+        fail "drive: $free free minus $need to add leaves less than $DRIVE_MIN_FREE_BYTES"
+        return 1
+      fi
+    }
+
+    # $1 db name, $2 source dir, $3 file prefix, $4 floor bytes
+    drive_db() {
+      db="$1"; src="$2"; prefix="$3"; floor="$4"
+      dest="$DRIVE_CRYPT/db/$db"
+      wanted="$(names "$src" "$prefix-*.sql.gz" | tail -n "$DRIVE_DB_KEEP")" \
+        || { fail "drive/$db: cannot list $src"; return 1; }
+      [ -n "$wanted" ] || { fail "drive/$db: no dump found in $src"; return 1; }
+
+      need=0
+      todo=""
+      for n in $wanted; do
+        sb="$(size_of "$src" "$n")" || { fail "drive/$db: cannot size $n"; return 1; }
+        db_="$(size_of "$dest" "$n")" || { fail "drive/$db: cannot list $dest"; return 1; }
+        num "$sb" || { fail "drive/$db: source size of $n is '$sb'"; return 1; }
+        if [ "$db_" != "$sb" ]; then
+          need=$((need + sb))
+          todo="$todo $n"
+        fi
+      done
+
+      if [ -n "$todo" ]; then
+        drive_guard "$need" || return 1
+        for n in $todo; do
+          rclone copyto "$src/$n" "$dest/$n" --transfers 1 \
+            || { fail "drive/$db: copy of $n failed"; return 1; }
+        done
+      fi
+
+      # Success is the copy being there at the source's size, checked after the
+      # fact: rclone copy exits 0 having copied nothing.
+      newest="$(printf '%s\n' "$wanted" | tail -n 1)"
+      sb="$(size_of "$src" "$newest")"
+      rb="$(size_of "$dest" "$newest")" || { fail "drive/$db: cannot list $dest"; return 1; }
+      if ! num "$sb" || ! num "$rb" || [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
+        fail "drive/$db: $newest is '$sb' bytes at the source but '$rb' off-site (floor $floor)"
+        return 1
+      fi
+      ts="$(stamp_epoch "$newest")" || { fail "drive/$db: cannot read a stamp from $newest"; return 1; }
+
+      # Expiry is permanent and named per file inside this one folder: nothing
+      # here can reach the primary dumps or anything else on the account, and a
+      # trashed copy would keep counting against the quota for 30 days.
+      # Only files older than the oldest wanted copy, and only when the source
+      # still holds a full set: a source that shrank (retention, an operator, an
+      # attacker) must not cost the off-site copies that outlive it.
+      count="$(printf '%s\n' "$wanted" | wc -l)"
+      if [ "$count" -ge "$DRIVE_DB_KEEP" ]; then
+        oldest="$(printf '%s\n' "$wanted" | head -n 1)"
+        held="$(names "$dest" "$prefix-*.sql.gz")" || { fail "drive/$db: cannot list $dest"; return 1; }
+        for n in $held; do
+          [ "$n" != "$oldest" ] || continue
+          first="$(printf '%s\n%s\n' "$n" "$oldest" | sort | head -n 1)"
+          [ "$first" = "$n" ] || continue
+          rclone deletefile "$dest/$n" --drive-use-trash=false \
+            || { fail "drive/$db: could not delete expired $n"; return 1; }
+        done
+      fi
+
+      prom "drive-$db" "$ts" "$rb" "$DRIVE_MAX_AGE_SECONDS" "$floor" > "$RESULT_DIR/drive-$db.prom"
+      note "drive/$db: $newest verified off-site, $rb bytes"
+    }
+
+    # --- B2 --------------------------------------------------------------------
+
+    b2_used() {
+      # Hidden and superseded versions bill like live ones.
+      used_bytes "$B2_RAW" --b2-versions
+    }
+
+    # $1 db, $2 source dir, $3 prefix, $4 floor
+    b2_db() {
+      db="$1"; src="$2"; prefix="$3"; floor="$4"
+      all="$(names "$src" "$prefix-*.sql.gz")" || { fail "b2/$db: cannot list $src"; return 1; }
+      newest="$(printf '%s\n' "$all" | tail -n 1)"
+      [ -n "$newest" ] || { fail "b2/$db: no dump found in $src"; return 1; }
+      sb="$(size_of "$src" "$newest")"
+      num "$sb" || { fail "b2/$db: source size of $newest is '$sb'"; return 1; }
+
+      for tier in weekly monthly; do
+        case "$tier" in
+          weekly) every=$((B2_WEEKLY_DAYS * 86400)) ;;
+          monthly) every=$((B2_MONTHLY_DAYS * 86400)) ;;
+        esac
+        dest="$B2_CRYPT/$tier/$db"
+        held="$(names "$dest" "$prefix-*.sql.gz")" || { fail "b2/$db/$tier: cannot list $dest"; return 1; }
+        last="$(printf '%s\n' "$held" | tail -n 1)"
+        due=1
+        if [ -n "$last" ]; then
+          lts="$(stamp_epoch "$last")" || { fail "b2/$db/$tier: cannot read a stamp from $last"; return 1; }
+          [ $((NOW - lts)) -ge "$every" ] || due=0
+        fi
+        if [ "$due" = 1 ] && [ "$last" != "$newest" ]; then
+          used="$(b2_used)"
+          num "$used" || { fail "b2: cannot read bucket usage ('$used'); refusing to upload"; return 1; }
+          echo "offsite_remote_used_bytes{remote=\"b2\"} $used" > "$RESULT_DIR/b2.gauges"
+          if [ $((used + sb)) -gt "$B2_BUDGET_BYTES" ]; then
+            fail "b2: $used used + $sb to add exceeds the $B2_BUDGET_BYTES byte budget"
+            return 1
+          fi
+          rclone copyto "$src/$newest" "$dest/$newest" --transfers 1 \
+            || { fail "b2/$db/$tier: copy of $newest failed"; return 1; }
+          rb="$(size_of "$dest" "$newest")" || { fail "b2/$db/$tier: cannot list $dest"; return 1; }
+          if ! num "$rb" || [ "$rb" != "$sb" ] || [ "$rb" -lt "$floor" ]; then
+            fail "b2/$db/$tier: $newest is '$sb' bytes at the source but '$rb' off-site (floor $floor)"
+            return 1
+          fi
+          note "b2/$db/$tier: $newest verified off-site, $rb bytes"
+        fi
+      done
+
+      # Freshness is read back from what is stored, so a run that was not due
+      # still reports, and a run that failed leaves the last good value to age.
+      held="$(names "$B2_CRYPT/weekly/$db" "$prefix-*.sql.gz")" || { fail "b2/$db: cannot list weekly"; return 1; }
+      last="$(printf '%s\n' "$held" | tail -n 1)"
+      [ -n "$last" ] || { fail "b2/$db: nothing stored under weekly"; return 1; }
+      rb="$(size_of "$B2_CRYPT/weekly/$db" "$last")"
+      ts="$(stamp_epoch "$last")" || { fail "b2/$db: cannot read a stamp from $last"; return 1; }
+      if ! num "$rb" || [ "$rb" -lt "$floor" ]; then
+        fail "b2/$db: newest weekly copy $last is '$rb' bytes (floor $floor)"
+        return 1
+      fi
+      prom "b2-$db" "$ts" "$rb" "$B2_MAX_AGE_SECONDS" "$floor" > "$RESULT_DIR/b2-$db.prom"
+    }
+
+    # One file per artifact, written only when that artifact verified, so a stale
+    # one is never mistaken for this run's result and one database failing cannot
+    # erase the other's last good value.
+    rm -f "$RESULT_DIR"/*.prom "$RESULT_DIR"/*.gauges
+
+    # Failures are already recorded by fail(); carrying on is the point, so the
+    # other destination and the other database still get their turn.
+    if [ "$DRIVE_ENABLED" = 1 ]; then
+      drive_db prd "$SRC_PRD" prd "$MIN_BYTES_PRD" || :
+      drive_db litellm "$SRC_LITELLM" litellm "$MIN_BYTES_LITELLM" || :
+    fi
+    if [ "$B2_ENABLED" = 1 ]; then
+      b2_db prd "$SRC_PRD" prd "$MIN_BYTES_PRD" || :
+      b2_db litellm "$SRC_LITELLM" litellm "$MIN_BYTES_LITELLM" || :
+    fi
+    exit 0

@@ -1,0 +1,151 @@
+# Unit tests for the off-site backup's static expectations. Each rule is
+# asserted both ways, because the whole design is a gate on the CronJob being
+# unsuspended: a gate that never opens is indistinguishable from a rule that
+# passes. Fixtures model the exporter publishing, as production always does.
+rule_files:
+  - rules/job-freshness-rules.yaml
+  - rules/offsite-backup-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: shipped suspended, exporter at zero replicas -- silent
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '1+0x2000'
+    alert_rule_test:
+      - {eval_time: 1d, alertname: OffsiteBackupCronJobAbsent, exp_alerts: []}
+      - {eval_time: 1d, alertname: OffsiteBackupProducerAbsent, exp_alerts: []}
+      - {eval_time: 1d, alertname: OffsiteBackupArtifactMissing, exp_alerts: []}
+
+  - interval: 1m
+    name: CronJob deleted -- pages
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="postgres-backup"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OffsiteBackupCronJobAbsent
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: database, cronjob: offsite-sync}
+            exp_annotations:
+              summary: "The off-site backup CronJob does not exist"
+              description: "database/offsite-sync is not in the cluster. It makes the encrypted Drive and B2 copies of the database dumps. If it is being retired on purpose, delete this rule in the same change."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: enabled, exporter missing -- producer absent pages
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OffsiteBackupProducerAbsent
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: database, backup_job: offsite-sync}
+            exp_annotations:
+              summary: "No freshness signal exists for the off-site backup"
+              description: "The off-site CronJob is enabled but nothing publishes backup_last_success_timestamp_seconds for offsite-sync, so the stale and size alerts cannot fire for it. Check the offsite-sync-exporter Deployment (replicas must be 1 once the CronJob is enabled)."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: all four artifacts verified -- silent; one never verified -- pages
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '0+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="offsite-sync",artifact="drive-prd"}'
+        values: '1000000000+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="offsite-sync",artifact="drive-litellm"}'
+        values: '1000000000+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="offsite-sync",artifact="b2-prd"}'
+        values: '1000000000+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="offsite-sync",artifact="b2-litellm"}'
+        values: '0+0x2000 1000000000+0x1000'
+    alert_rule_test:
+      - {eval_time: 20h, alertname: OffsiteBackupArtifactMissing, exp_alerts: []}
+      - eval_time: 25h
+        alertname: OffsiteBackupArtifactMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: database}
+            exp_annotations:
+              summary: "An off-site copy has never been verified"
+              description: "Fewer than four of the expected off-site artifacts (drive-prd, drive-litellm, b2-prd, b2-litellm) have a verified copy. Read the last offsite-sync Job's logs: a refused upload and a bad credential both look like this."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+      - {eval_time: 40h, alertname: OffsiteBackupArtifactMissing, exp_alerts: []}
+
+  - interval: 1m
+    name: enabled and nothing has ever reported -- missing, not silent
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '0+0x3000'
+    alert_rule_test:
+      - eval_time: 26h
+        alertname: OffsiteBackupArtifactMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: database}
+            exp_annotations:
+              summary: "An off-site copy has never been verified"
+              description: "Fewer than four of the expected off-site artifacts (drive-prd, drive-litellm, b2-prd, b2-litellm) have a verified copy. Read the last offsite-sync Job's logs: a refused upload and a bad credential both look like this."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: usage gauges only matter once enabled
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '1+0x100 0+0x100'
+      - series: 'offsite_remote_used_bytes{remote="b2"}'
+        values: '7500000000+0x200'
+      - series: 'offsite_remote_free_bytes{remote="drive"}'
+        values: '5000000000+0x200'
+    alert_rule_test:
+      - {eval_time: 90m, alertname: OffsiteBackupB2BudgetNearlyUsed, exp_alerts: []}
+      - {eval_time: 90m, alertname: OffsiteBackupDriveFreeLow, exp_alerts: []}
+      - eval_time: 170m
+        alertname: OffsiteBackupB2BudgetNearlyUsed
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: database}
+            exp_annotations:
+              summary: "The B2 off-site copy is at 90% of its size budget"
+              description: "B2 holds 6.985GiB against the 8 GB budget. Uploads are refused at the budget; shorten the monthly lifecycle rule or check whether the dumps outgrew the plan."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: world copy absent while the chart flag is off -- silent
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="database",cronjob="offsite-sync"}'
+        values: '1+0x2000'
+    alert_rule_test:
+      - {eval_time: 1d, alertname: OffsiteWorldBackupProducerAbsent, exp_alerts: []}
+      - {eval_time: 1d, alertname: OffsiteWorldBackupArtifactMissing, exp_alerts: []}
+
+  - interval: 1m
+    name: world copy enabled and never verified -- both page
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="minecraft-fwb-prd-backup-offsite"}'
+        values: '0+0x3000'
+      - series: 'backup_last_success_timestamp_seconds{backup_job="minecraft-fwb-prd-backup-offsite",artifact="world"}'
+        values: '0+0x3000'
+    alert_rule_test:
+      - {eval_time: 90m, alertname: OffsiteWorldBackupProducerAbsent, exp_alerts: []}
+      - eval_time: 26h
+        alertname: OffsiteWorldBackupArtifactMissing
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: jdwillmsen-prd}
+            exp_annotations:
+              summary: "No world archive has been verified off-site"
+              description: "The world off-site copy is enabled but has never verified an archive on Drive. Read the last minecraft-fwb-prd-backup-offsite Job's logs: a refused upload and a bad credential both look like this."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
+
+  - interval: 1m
+    name: world copy enabled with no exporter -- producer absent pages
+    input_series:
+      - series: 'kube_cronjob_spec_suspend{namespace="jdwillmsen-prd",cronjob="minecraft-fwb-prd-backup-offsite"}'
+        values: '0+0x200'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: OffsiteWorldBackupProducerAbsent
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: jdwillmsen-prd, backup_job: minecraft-fwb-prd-backup-offsite}
+            exp_annotations:
+              summary: "No freshness signal exists for the off-site world archive copy"
+              description: "The world off-site CronJob exists and is enabled but nothing publishes freshness for it. Check the minecraft-fwb-prd-backup-offsite-exporter Deployment and ServiceMonitor."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#off-site-backups"
