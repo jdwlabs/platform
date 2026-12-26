@@ -156,7 +156,7 @@ services:
   - name: cert-manager
     chart: cert-manager
     repo: https://charts.jetstack.io
-    revision: v1.21.3
+    revision: v1.22.0
     namespace: cert-manager
     postInstall: true
     syncWave: 1
