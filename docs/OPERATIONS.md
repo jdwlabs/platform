@@ -894,6 +894,9 @@ jobs:
 
 ## 7. Cluster lifecycle
 
+etcd is backed up daily to the NAS; restoring it when the control servers are
+lost is in [ETCD-BACKUP.md](ETCD-BACKUP.md).
+
 **Drain a node:** `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`
 If the Minecraft server runs on that node, read its row in §9.2 first.
 
