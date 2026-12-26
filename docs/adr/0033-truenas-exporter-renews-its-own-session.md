@@ -48,9 +48,9 @@ do not.
 A process restart is still an attempt, with no 2 hour gap, and forgets an
 earlier rejection. The exporter does not exit over a failed login, and does not
 read a failed socket again (the WebSocket library panics if it is read often
-enough). A liveness probe that reads `/metrics` still calls the NAS, so a slow
-NAS can restart the pod; the probe is changed with the image that renews
-sessions.
+enough). The pod's probes check that the port accepts connections and do not
+read `/metrics`, because that calls the NAS and a slow NAS would restart the
+pod into another login.
 
 ## Signals
 
