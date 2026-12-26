@@ -32,3 +32,77 @@ cluster:
 # The chart bootstraps its default 'app' database + owner and generates the
 # platform-litellm-db-cluster-app secret. A top-level bootstrap: block is a
 # dead key here — initdb config would belong under cluster.initdb.
+
+# Continuous WAL archiving and weekly base backups through the Barman Cloud
+# plugin to the NAS S3 endpoint: recovery point about 5 minutes, point-in-time
+# restore anywhere in the last 14 days. The 6-hourly logical dump
+# (litellm-db-backup) stays as the copy that does not depend on the NAS.
+#
+# Everything is staged and `enabled` is the only line to change in git: it adds the plugin
+# to the Cluster, the ObjectStore and the ScheduledBackup. The credentials
+# (postInstall/externalsecret-barman-s3.yaml, which needs its Vault entry
+# first), the weekly restore test and the alerts need no edit, and the alerts switch themselves on from the plugin's
+# own metrics. Enabling rolls the single instance once to inject the sidecar.
+# Order: this cluster, then postgresql-cluster-non, then -prd, a week apart.
+# Enable procedure: docs/OPERATIONS.md, "WAL archive and point-in-time restore".
+backups:
+  enabled: false
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  target: prefer-standby
+  objectStore:
+    # A plain resource one wave ahead of the Cluster: ArgoCD treats the
+    # chart's default Helm hook as ephemeral.
+    helmHook: false
+    annotations:
+      argocd.argoproj.io/sync-wave: "-1"
+  # Placeholder on purpose. Set it to the bake-off winner's S3 endpoint before
+  # enabling; `.invalid` never resolves, so enabling without it archives
+  # nowhere and CNPGWALArchiveFailing says so instead of writing to AWS.
+  endpointURL: https://nas-s3.invalid:7070
+  endpointCA:
+    create: false
+    name: platform-litellm-db-cluster-s3-ca
+    key: ca.crt
+  # This cluster's own bucket, with its own key; barman adds the cluster name
+  # as a prefix inside it.
+  destinationPath: s3://cnpg-litellm/
+  provider: s3
+  secret:
+    create: false
+    name: platform-litellm-db-cluster-barman-s3
+  instanceSidecarConfiguration:
+    resources:
+      requests:
+        memory: 64Mi
+      limits:
+        memory: 512Mi
+    # Newer AWS SDKs add checksum trailers that some S3-compatible servers
+    # reject; the plugin documents these two as the workaround. Verified
+    # against the winning server in the bake-off, so drop them if unneeded.
+    env:
+      - name: AWS_REQUEST_CHECKSUM_CALCULATION
+        value: when_required
+      - name: AWS_RESPONSE_CHECKSUM_VALIDATION
+        value: when_required
+  # The NAS software may not accept the chart's default SSE-S3 header.
+  wal:
+    compression: gzip
+    encryption: ""
+    maxParallel: 1
+  data:
+    compression: gzip
+    encryption: ""
+    jobs: 2
+  scheduledBackups:
+    # Six-field cron (seconds first): Sundays 02:00 UTC, an hour before the
+    # restore test reads the result. The chart also takes one immediately when
+    # the ScheduledBackup is first created.
+    - name: weekly
+      schedule: "0 0 2 * * 0"
+      backupOwnerReference: self
+      method: plugin
+      pluginConfiguration:
+        name: barman-cloud.cloudnative-pg.io
+  retentionPolicy: "14d"

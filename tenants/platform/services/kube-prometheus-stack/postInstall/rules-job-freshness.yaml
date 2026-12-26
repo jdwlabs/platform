@@ -20,6 +20,9 @@ spec:
     # docs/observability/JOB-OUTPUT-FRESHNESS.md.
     - name: job-output-freshness
       rules:
+        # Weekly `-restore-test` jobs are excluded from all three rules here and
+        # judged by their own in rules-cnpg-archive.yaml.
+        #
         # 24h is four times the interval of the slowest CronJob in this repo
         # (postgres-backup, every 6h), so no single missed or slow run can
         # trip it, while a job that has quietly stopped succeeding is caught
@@ -27,7 +30,7 @@ spec:
         # own rule rather than a bumped threshold here — see the doc.
         - alert: CronJobHasNotSucceededRecently
           expr: |
-            (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)) > 86400
+            (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob!~".+-restore-test"})) > 86400
             and on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_spec_suspend) == 0
           for: 1h
           labels:
@@ -45,7 +48,7 @@ spec:
         - alert: CronJobNeverSucceeded
           expr: |
             (
-              (time() - max by (namespace, cronjob) (kube_cronjob_created)) > 86400
+              (time() - max by (namespace, cronjob) (kube_cronjob_created{cronjob!~".+-restore-test"})) > 86400
               unless on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
             )
             and on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_spec_suspend) == 0
@@ -70,8 +73,8 @@ spec:
         - alert: CronJobLastRunDidNotSucceed
           expr: |
             (
-              max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time)
-              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)
+              max by (namespace, cronjob) (kube_cronjob_status_last_schedule_time{cronjob!~".+-restore-test"})
+              - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{cronjob!~".+-restore-test"})
             ) > 3600
             and on (namespace, cronjob) max by (namespace, cronjob) (kube_cronjob_spec_suspend) == 0
           for: 1h

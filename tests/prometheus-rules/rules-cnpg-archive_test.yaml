@@ -1,0 +1,300 @@
+# Unit tests for the WAL backlog page, the recoverability rules and the weekly
+# restore test's rules. Each is asserted in both directions: a guard or an
+# exclusion that never lets anything through looks the same as a rule that
+# passes.
+rule_files:
+  - rules/cnpg-archive-rules.yaml
+  - rules/job-freshness-rules.yaml
+evaluation_interval: 10m
+tests:
+  - interval: 10m
+    name: backlog pages before any plugin exists
+    input_series:
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="ai-sre",pod="platform-litellm-db-cluster-1",value="ready"}'
+        values: '0+50x40'
+      - series: 'cnpg_collector_pg_wal_archive_status{namespace="database",pod="platform-postgresql-cluster-prd-1",value="ready"}'
+        values: '1+0x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CNPGWALArchiveBacklog
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: CNPGWALArchiveBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              pod: platform-litellm-db-cluster-1
+            exp_annotations:
+              summary: "platform-litellm-db-cluster-1 has 300 WAL segments waiting to be archived"
+              description: "The archiver is not keeping up or has stopped, and every waiting segment stays in pg_wal. Left alone the volume fills and the primary stops taking writes. Read the plugin-barman sidecar's log and check the NAS S3 endpoint, its certificate and the credentials (docs/OPERATIONS.md, WAL archive)."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: volume filling fires above half and not below
+    input_series:
+      - series: 'cnpg_collector_pg_wal{namespace="database",pod="platform-postgresql-cluster-prd-1",value="size"}'
+        values: '9000000000+0x30'
+      - series: 'cnpg_collector_pg_wal{namespace="database",pod="platform-postgresql-cluster-prd-2",value="size"}'
+        values: '600000000+0x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="database",persistentvolumeclaim="platform-postgresql-cluster-prd-1"}'
+        values: '16797093888+0x30'
+      - series: 'kubelet_volume_stats_capacity_bytes{namespace="database",persistentvolumeclaim="platform-postgresql-cluster-prd-2"}'
+        values: '16797093888+0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: CNPGWALVolumeFilling
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+              pod: platform-postgresql-cluster-prd-1
+              persistentvolumeclaim: platform-postgresql-cluster-prd-1
+            exp_annotations:
+              summary: "pg_wal on platform-postgresql-cluster-prd-1 uses 53.58% of its volume"
+              description: "pg_wal has held over half the volume for 10 minutes; a healthy instance keeps a few percent. Check CNPGWALArchiveBacklog and CNPGReplicationSlotInactive first."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  # prd today: archiver counters healthy, no plugin, no base backup.
+  - interval: 10m
+    name: no base backup fires despite a healthy archiver and clears with the plugin
+    input_series:
+      - series: 'cnpg_collector_up{namespace="database",pod="platform-postgresql-cluster-prd-1",job="database/prd-pm"}'
+        values: '1+0x180'
+      - series: 'cnpg_collector_up{namespace="database",pod="platform-postgresql-cluster-prd-2",job="database/prd-pm"}'
+        values: '1+0x180'
+      - series: 'cnpg_pg_stat_archiver_failed_count{namespace="database",pod="platform-postgresql-cluster-prd-1",job="database/prd-pm"}'
+        values: '0+0x180'
+      - series: 'cnpg_collector_up{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1+0x180'
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1000000000+0x180'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CNPGNoBaseBackup
+        exp_alerts: []
+      - eval_time: 90m
+        alertname: CNPGNoBaseBackup
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: database
+              job: database/prd-pm
+            exp_annotations:
+              summary: "CNPG cluster database/prd-pm has no base backup to restore from"
+              description: "No recoverability point is reported for this cluster, so a point-in-time restore is impossible whatever the archiver counters say. Enable backups for it in its values.yaml (docs/OPERATIONS.md, WAL archive)."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: stale and failed base backups
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '0+0x150'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '0+0x150'
+      - series: 'barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="database",pod="platform-postgresql-cluster-prd-1",job="database/prd-pm"}'
+        values: '1000000000+0x150'
+      - series: 'barman_cloud_cloudnative_pg_io_last_failed_backup_timestamp{namespace="database",pod="platform-postgresql-cluster-prd-1",job="database/prd-pm"}'
+        values: '1000100000+0x150'
+    alert_rule_test:
+      - eval_time: 1440m
+        alertname: CNPGBaseBackupStale
+        exp_alerts: []
+      - eval_time: 1440m
+        alertname: CNPGBaseBackupFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: database
+              job: database/prd-pm
+            exp_annotations:
+              summary: "The latest base backup of database/prd-pm failed"
+              description: "A base backup failed after the last successful one. Check `kubectl get backup` for the cluster and the plugin-barman sidecar's log."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: restore test alerts only once backups are enabled
+    input_series:
+      # last success two weeks before the evaluation point
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x2200'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '1209600+0x2200'
+      - series: 'kube_cronjob_created{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x2200'
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1000000000+0x2200'
+    alert_rule_test:
+      - eval_time: 21000m
+        alertname: CNPGRestoreTestStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              cronjob: litellm-db-restore-test
+            exp_annotations:
+              summary: "No restore of litellm-db-restore-test's backups has passed in over 8 days"
+              description: "The point-in-time restore test last succeeded 14d 14h 0m 0s ago, or never. Until it passes, the backups are unproven. Read the newest `litellm-db-restore-test` job's log."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+      - eval_time: 21000m
+        alertname: CNPGRestoreTestFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              cronjob: litellm-db-restore-test
+            exp_annotations:
+              summary: "The latest restore test of litellm-db-restore-test failed"
+              description: "The restore into a throwaway cluster failed or timed out. Recovery is unproven until a run passes."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: slow restore warns
+    input_series:
+      - series: 'kube_job_status_start_time{namespace="ai-sre",job_name="litellm-db-restore-test-123"}'
+        values: '1000000000+0x200'
+      - series: 'kube_job_status_completion_time{namespace="ai-sre",job_name="litellm-db-restore-test-123"}'
+        values: '1000004000+0x200'
+    alert_rule_test:
+      - eval_time: 180m
+        alertname: CNPGRestoreTestSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ai-sre
+              job_name: litellm-db-restore-test-123
+            exp_annotations:
+              summary: "Restore test litellm-db-restore-test-123 took 1h 6m 40s"
+              description: "The restore completed but took longer than the 60 minute recovery-time target. The database has grown or the NAS is slower than when the target was set."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: generic cronjob rules ignore the weekly restore test
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x400'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '100000+0x400'
+      - series: 'kube_cronjob_spec_suspend{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x400'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="other"}'
+        values: '0+0x400'
+      - series: 'kube_cronjob_spec_suspend{namespace="ai-sre",cronjob="other"}'
+        values: '0+0x400'
+    alert_rule_test:
+      - eval_time: 3600m
+        alertname: CronJobHasNotSucceededRecently
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: ai-sre
+              cronjob: other
+            exp_annotations:
+              summary: "CronJob ai-sre/other has not succeeded in 24h"
+              description: "Last successful completion was 2d 12h 0m 0s ago. The CronJob is not suspended, so it is either failing, not being scheduled, or its jobs are never completing."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 3600m
+        alertname: CronJobLastRunDidNotSucceed
+        exp_alerts: []
+
+  - interval: 10m
+    name: restore test is silent while backups are not enabled
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x2200'
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '1209600+0x2200'
+      - series: 'kube_cronjob_created{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x2200'
+    alert_rule_test:
+      - eval_time: 21000m
+        alertname: CNPGRestoreTestStale
+        exp_alerts: []
+      - eval_time: 21000m
+        alertname: CNPGRestoreTestFailing
+        exp_alerts: []
+
+  # A normal run is in progress: scheduled 30 minutes ago, last success a week
+  # old. Must stay silent; the same run still unfinished 100 minutes on fires.
+  - interval: 10m
+    name: restore test in progress is not failing, an overlong one is
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '60000+0x400'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '1000+0x400'
+      - series: 'kube_cronjob_info{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '1+0x400'
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1000000000+0x400'
+    alert_rule_test:
+      - eval_time: 1030m
+        alertname: CNPGRestoreTestFailing
+        exp_alerts: []
+      - eval_time: 1140m
+        alertname: CNPGRestoreTestFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              cronjob: litellm-db-restore-test
+            exp_annotations:
+              summary: "The latest restore test of litellm-db-restore-test failed"
+              description: "The restore into a throwaway cluster failed or timed out. Recovery is unproven until a run passes."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+      - eval_time: 1140m
+        alertname: CNPGRestoreTestMissing
+        exp_alerts: []
+
+  - interval: 10m
+    name: a passing run clears failing
+    input_series:
+      - series: 'kube_cronjob_status_last_schedule_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '60000+0x400'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '63000+0x400'
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1000000000+0x400'
+    alert_rule_test:
+      - eval_time: 1140m
+        alertname: CNPGRestoreTestFailing
+        exp_alerts: []
+
+  - interval: 10m
+    name: restore test that succeeded once and then stopped goes stale
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '100000+0x2200'
+      - series: 'kube_cronjob_created{namespace="ai-sre",cronjob="litellm-db-restore-test"}'
+        values: '0+0x2200'
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="ai-sre",pod="platform-litellm-db-cluster-1",job="ai-sre/litellm-pm"}'
+        values: '1000000000+0x2200'
+    alert_rule_test:
+      - eval_time: 21000m
+        alertname: CNPGRestoreTestStale
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ai-sre
+              cronjob: litellm-db-restore-test
+            exp_annotations:
+              summary: "No restore of litellm-db-restore-test's backups has passed in over 8 days"
+              description: "The point-in-time restore test last succeeded 13d 10h 13m 20s ago, or never. Until it passes, the backups are unproven. Read the newest `litellm-db-restore-test` job's log."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
+
+  - interval: 10m
+    name: backups enabled with no restore test cronjob
+    input_series:
+      - series: 'barman_cloud_cloudnative_pg_io_first_recoverability_point{namespace="database",pod="platform-postgresql-cluster-non-1",job="database/non-pm"}'
+        values: '1000000000+0x30'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: CNPGRestoreTestMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: database
+            exp_annotations:
+              summary: "Backups are enabled in database but no restore-test CronJob exists"
+              description: "The plugin reports metrics in this namespace and no `*-restore-test` CronJob is present, so nothing proves the backups restore. Restore its manifest (postInstall/restore-test.yaml of the cluster's service)."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#33-wal-archive-and-point-in-time-restore"
