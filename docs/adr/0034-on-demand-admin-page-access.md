@@ -37,7 +37,10 @@ its password.
 
 - The review history has no approval time, so the window runs from the
   completion of the gated job, which starts only after the approval and takes
-  seconds.
+  seconds. A completion more than 30 minutes after the request opens nothing, so
+  a wait timer or a slow job cannot open a page days later.
+- The approver is matched on login and account number, because a login can be
+  taken by somebody else after a rename.
 - A re-run cannot open a page: its review history cannot be separated from the
   earlier attempt's. A close-all counts on any attempt, since closing is safe.
 - A close-all that looks unapproved is asked about again for a few minutes, in
@@ -51,11 +54,14 @@ its password.
 ## Consequences
 
 The switch protects against outsiders and mistakes. Anything holding the
-approver's GitHub login can open a page through it, and anything holding
-cluster-admin can open one without it. The Discord notice at each opening makes
-that visible but does not prevent it. The approver is therefore `jdwlabs-root`,
-an account kept apart from the everyday login that agents also use. It must
-never be signed in where agents run.
+approver's GitHub login can open a page through it. Anyone who can merge to
+`main`, repository admins who can bypass its rules included, can go around it by
+adding a public route or naming another approver, and so can anything holding
+cluster-admin. The Discord notice shows each opening through the switch but does
+not prevent it, and it does not show a way around. The approver is `jdwlabs-root`,
+an account kept apart from the everyday login that agents also use. It must never
+be signed in where agents run. That separation stops an agent from approving its
+own request, not one that merges a change with an administrator's login.
 
 Closing removes the route, not a connection already open, which has no upper
 time limit. If the switch's node dies, its routes stay until a replacement pod
