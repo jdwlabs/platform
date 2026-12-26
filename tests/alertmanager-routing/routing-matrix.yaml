@@ -229,6 +229,22 @@ cases:
       job: pve-node
     receivers: ['ai-sre']
 
+  # Missing drive readings are the untenanted warning that does reach a human:
+  # until they return, a failing drive would go unnoticed.
+  - name: hypervisor drive wear numbers missing reaches the agent and humans
+    labels:
+      alertname: HardwareHostNvmeWearMetricsMissing
+      severity: warning
+      host: pve2
+    receivers: ['ai-sre', 'discord']
+
+  - name: failing hypervisor drive fans out to the agent and to humans
+    labels:
+      alertname: HardwareHostNvmeFailing
+      severity: critical
+      host: pve2
+    receivers: ['ai-sre', 'discord']
+
   - name: relay warning that implies a live relay reaches the agent only
     labels:
       alertname: AiSreRelayInvestigatingNothing
