@@ -52,7 +52,8 @@
       "groupSlug": "truenas-csi-sidecars"
     },
     {
-      "description": "The Vault server, injector agent and unseal client images move together, outside the weekly batch, and only a person merges them: a pinned version reaches a member whenever that member next restarts.",
+      "description": "The Vault server, injector agent and unseal client images move together, outside the weekly batch, and only a person merges them: after a merge the unseal CronJob uses the new client within 2 minutes and the injector rolls on sync, while a server member changes when its pod is next replaced.",
+      "prBodyNotes": ["Before merging, read Vault's important changes for every version between the old and the new one, including any minor release this skips, and take a raft snapshot."],
       "matchPackageNames": ["hashicorp/vault"],
       "matchDatasources": ["docker"],
       "groupName": "vault images",
