@@ -4,6 +4,12 @@
 # ReplicaSets around too.
 revisionHistoryLimit: 0
 
+# Newer chart versions require an API key by default. The relay and the drift
+# scan call Holmes without one, and the chart generates the key with `lookup`,
+# which Argo CD cannot run, so it would change on every render.
+apiAuth:
+  enabled: false
+
 # Opt-in for Reloader (installed via the platform GitOps path, not yet
 # live): rolls this Deployment when holmes-llm above is rotated.
 # commonAnnotations (confirmed by render to reach the Deployment's own
