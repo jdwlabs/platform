@@ -245,6 +245,7 @@ for label, namespace in (
     ("an extra NetworkPolicy with no spec", {"extraNetworkPolicies": [{"name": "x"}]}),
     ("an extra NetworkPolicy with no name", {"extraNetworkPolicies": [{"spec": {"podSelector": {}}}]}),
     ("an extra CiliumNetworkPolicy with no spec", {"extraCiliumNetworkPolicies": [{"name": "x"}]}),
+    ("a restrictedIngressApps that is not a list", {"restrictedIngressApps": "x"}),
     ("an extra CiliumNetworkPolicy with no name", {"extraCiliumNetworkPolicies": [{"spec": {"endpointSelector": {}}}]}),
 ):
     fixture = work / "malformed.yaml"
