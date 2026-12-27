@@ -59,8 +59,9 @@ func main() {
 	// short window invalidated the truenas-csi key and took every class of
 	// provisioning down. So a failed login never exits the process for
 	// Kubernetes to retry; Session alone decides when another one is made, and
-	// after a rejection none is. /metrics stays up throughout so the probes do
-	// not restart the pod, which would be an attempt of its own.
+	// after a rejection none is. The probes only open the metrics port, so a
+	// slow or unreachable NAS does not restart the pod, which would be an
+	// attempt of its own.
 	session := truenasexporter.NewSession(
 		func(ctx context.Context) (truenas.Caller, error) {
 			return truenas.Dial(ctx, addr, apiKey, tlsOpts)
