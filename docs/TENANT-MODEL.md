@@ -54,6 +54,8 @@ Each tenant receives:
 - **NetworkPolicies** (default-deny + DNS + ingress controller). A workload's own flows are admitted per
   namespace from `tenant.yaml` (`extraNetworkPolicies`, `extraCiliumNetworkPolicies`), because the tenant
   AppProject denies both kinds to the tenant's own repositories
+  `restrictedIngressApps` lists the `app` labels left out of the namespace's blanket ingress allows, so those
+  workloads admit only what another policy names (and kubelet probes)
 - **ResourceQuota** and **LimitRange** per namespace
 
 ## Directory Structure

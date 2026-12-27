@@ -12,6 +12,18 @@ enough to survive that for real workload traffic (e.g. same-namespace
 pod-to-pod calls have no rule at all).
 */}}
 {{- $enforce := eq .enforce true }}
+{{- /*
+Policies only add, so a workload that admits named callers only has to be left
+out of every allow that would otherwise select it with no condition on the
+source. NotIn also matches pods without an `app` label.
+*/}}
+{{- $blanketSelector := "podSelector: {}" }}
+{{- with .restrictedIngressApps }}
+{{- if not (kindIs "slice" .) }}
+{{- fail (printf "namespace %s: restrictedIngressApps must be a list" $namespace) }}
+{{- end }}
+{{- $blanketSelector = dict "podSelector" (dict "matchExpressions" (list (dict "key" "app" "operator" "NotIn" "values" .))) | toYaml }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -88,7 +100,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 spec:
-  podSelector: {}
+  {{- $blanketSelector | nindent 2 }}
   policyTypes:
     - Ingress
   ingress:
@@ -132,7 +144,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 spec:
-  podSelector: {}
+  {{- $blanketSelector | nindent 2 }}
   policyTypes:
     - Ingress
   ingress:
@@ -184,7 +196,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "3"
 spec:
-  podSelector: {}
+  {{- $blanketSelector | nindent 2 }}
   policyTypes:
     - Ingress
   ingress:
