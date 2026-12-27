@@ -214,7 +214,42 @@ spec:
                   evidence=$(cat /tmp/evidence)
                   summary=$(printf '%s\n' "$confirmed" | head -n 1)
                   description=$(printf '%s\n\nGround truth:\n%s\n' "$analysis" "$evidence")
-                  fingerprint="drift-scan-$(date -u +%Y%m%d)"
+                  # The relay comments again whenever the fingerprint or the
+                  # start time changes, so both must describe the finding and
+                  # not the run: the fingerprint is the set of objects
+                  # Prometheus reports, never the model's wording, and no start
+                  # time is sent. All four queries are read, so a condition the
+                  # model missed still changes the set.
+                  objects() {
+                    body=$(curl -sf -m 20 "$prom/api/v1/query" --data-urlencode "query=$2") || return 1
+                    printf '%s' "$body" | jq -r --arg c "$1" '
+                      if .status != "success" then error("query failed") else .data.result[].metric end
+                      | [$c] + (
+                          if $c == "pending-pods" then [.namespace, .pod]
+                          elif $c == "restart-spike" then [.namespace, .pod, .container]
+                          elif $c == "node-memory" then [.instance]
+                          else [.exported_namespace // .namespace, .name] end)
+                      | join(" ")'
+                  }
+                  # The counting wrapper comes off so each query returns series.
+                  series() {
+                    q=${1#"count("}
+                    printf '%s' "${q%") or vector(0)"}"
+                  }
+                  {
+                    objects pending-pods "$(series "$q_pending")" &&
+                    objects restart-spike "$(series "$q_restart")" &&
+                    objects node-memory "$(series "$q_memory")" &&
+                    objects tls-expiry "$(series "$q_tls")"
+                  } > /tmp/objects || : > /tmp/objects
+                  affected=$(sort -u /tmp/objects)
+                  if [ -n "$affected" ]; then
+                    description=$(printf '%s\n\nAffected objects:\n%s\n' "$description" "$affected")
+                    fingerprint="drift-scan-$(printf '%s' "$affected" | sha256sum | cut -c1-16)"
+                  else
+                    # With the set unknown nothing may be deduplicated away.
+                    fingerprint="drift-scan-$(date -u +%Y%m%d%H)"
+                  fi
                   echo "drift-scan: $(printf '%s\n' "$confirmed" | wc -l) issue(s) confirmed or unverifiable, escalating via relay (fingerprint=$fingerprint)"
 
                   # --retry only covers transient classes (connection refused,
@@ -232,8 +267,7 @@ spec:
                         status: "firing",
                         fingerprint: $fp,
                         labels: {alertname: "ClusterDriftDetected", namespace: "ai-sre", severity: "warning"},
-                        annotations: {summary: $summary, description: $desc},
-                        startsAt: (now | strftime("%Y-%m-%dT%H:%M:%SZ"))
+                        annotations: {summary: $summary, description: $desc}
                       }]
                     }')"
           volumes:
