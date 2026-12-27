@@ -88,6 +88,93 @@ class DriftScanExitCode(unittest.TestCase):
         self.assertIn("clean, nothing to escalate", result.stdout)
 
 
+# Answers as Holmes, Prometheus and the relay, told apart by the URL.
+ESCALATION_STUB = textwrap.dedent(
+    """\
+    #!/usr/bin/env python3
+    import json, os, sys
+
+    args = sys.argv[1:]
+    value = lambda flag: args[args.index(flag) + 1]
+    url = next(a for a in args if a.startswith("http"))
+    if url.endswith("/api/chat"):
+        with open(value("-o"), "w") as out:
+            json.dump({"analysis": os.environ["STUB_ANALYSIS"]}, out)
+        print("200", end="")
+    elif url.endswith("/api/v1/query"):
+        query = value("--data-urlencode").removeprefix("query=")
+        series = []
+        if "restarts_total" in query:
+            series = json.loads(os.environ["STUB_RESTARTING"])
+        if query.startswith("count("):
+            result = [{"value": [0, str(len(series))]}]
+        elif os.environ.get("STUB_LISTING_DOWN"):
+            sys.exit(22)
+        else:
+            result = [{"metric": m} for m in series]
+        print(json.dumps({"status": "success", "data": {"result": result}}))
+    else:
+        with open(os.environ["STUB_RELAY_OUT"], "w") as out:
+            out.write(value("-d"))
+    """
+)
+
+
+def series(*pods: str) -> list:
+    return [{"namespace": "apps", "pod": pod, "container": "main"} for pod in pods]
+
+
+def escalate(wording: str, restarting: list, listing_down: bool = False) -> dict:
+    shell, flags, script = scan_command()
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = Path(tmp) / "curl"
+        stub.write_text(ESCALATION_STUB)
+        stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+        sent = Path(tmp) / "relay.json"
+        env = {
+            "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}",
+            "STUB_ANALYSIS": f"VERDICT: ISSUE: restart-spike: {wording}",
+            "STUB_RESTARTING": json.dumps(restarting),
+            "STUB_RELAY_OUT": str(sent),
+            "RELAY_WEBHOOK_TOKEN": "unused",
+        }
+        if listing_down:
+            env["STUB_LISTING_DOWN"] = "1"
+        result = subprocess.run(
+            [shell, flags, script.replace("/tmp/", f"{tmp}/")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if result.returncode != 0:
+            raise AssertionError(result.stdout + result.stderr)
+        return json.loads(sent.read_text())["alerts"][0]
+
+
+class DriftScanIdentity(unittest.TestCase):
+    """The relay treats an alert with the same fingerprint and start as a repeat."""
+
+    def test_same_finding_keeps_its_identity_between_runs(self):
+        first = escalate("pod one keeps restarting", series("one", "two"))
+        later = escalate("two pods are crash looping", series("two", "one"))
+        self.assertEqual(first["fingerprint"], later["fingerprint"])
+        self.assertNotIn("startsAt", first)
+
+    def test_changed_finding_gets_a_new_identity(self):
+        before = escalate("restarts", series("one"))
+        added = escalate("restarts", series("one", "two"))
+        replaced = escalate("restarts", series("two"))
+        fingerprints = {a["fingerprint"] for a in (before, added, replaced)}
+        self.assertEqual(len(fingerprints), 3)
+        self.assertIn("restart-spike apps two main", added["annotations"]["description"])
+
+    def test_unreadable_finding_is_still_escalated(self):
+        alert = escalate("restarts", series("one"), listing_down=True)
+        readable = escalate("restarts", series("one"))
+        self.assertNotEqual(alert["fingerprint"], readable["fingerprint"])
+
+
 class DriftScanQueries(unittest.TestCase):
     def test_holmes_is_asked_what_prometheus_later_verifies(self):
         script = scan_command()[2]
