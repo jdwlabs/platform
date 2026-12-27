@@ -915,6 +915,113 @@ gates green.
    dump on Drive with [RESTORE.md](RESTORE.md) before letting applications
    write to it. Expect to lose up to 6 hours of data (§3, Backups).
 
+### 7.1 Updating Cilium one node at a time
+
+The agent DaemonSet uses `updateStrategy: OnDelete`
+(`tenants/platform/services/cilium/values.yaml`). Merging a change syncs the new
+template, but a node keeps its old agent until that pod is deleted. The
+`cilium-operator` Deployment is not covered: it rolls as soon as the change
+syncs.
+
+**Before merging, read the chart diff.** Render the current and the new version
+with this repo's values and compare them. Certificates the chart generates
+differ on every render; ignore those.
+
+```bash
+for v in <current> <new>; do
+  helm template cilium cilium --repo https://helm.cilium.io --version "$v" \
+    -n kube-system -f tenants/platform/services/cilium/values.yaml > "cilium-$v.yaml"
+done
+diff -u cilium-<current>.yaml cilium-<new>.yaml
+```
+
+Read the upstream upgrade guide for the target version too, including its
+pre-flight check and its version notes. Then note the current pod hash, and
+record what `platformctl cluster status` reports:
+
+```bash
+kubectl -n kube-system get pods -l k8s-app=cilium -o wide -L controller-revision-hash
+```
+
+A change to the Cilium ConfigMap alone does not change the pod template, so
+`UP-TO-DATE` stays at 8/8 and `image-drift` stays quiet. Every agent still has
+to be deleted for the change to take effect.
+
+**Silence the rollout alert.** `KubeDaemonSetRolloutStuck` fires after 15
+minutes (`for: 15m`) with the update unfinished and no pod updated in the last
+five minutes, so a slow node or a pause raises it. Silence that one alert for
+this DaemonSet, for the length of the window only:
+
+```bash
+kubectl -n monitoring port-forward svc/platform-kube-prometheus-s-alertmanager 9093
+# in a second terminal
+amtool --alertmanager.url=http://localhost:9093 silence add \
+  alertname=KubeDaemonSetRolloutStuck namespace=kube-system daemonset=cilium \
+  --duration=3h --author=<you> --comment="Cilium node-by-node update"
+# when done, with the ID printed above
+amtool --alertmanager.url=http://localhost:9093 silence expire <id>
+```
+
+If the work runs longer than planned, add a new silence. If it is abandoned
+half-way, expire the silence so the alert can do its job.
+
+**Node order:** control plane first (`talos-6iz-oey`, `talos-fow-vbk`,
+`talos-oam-s4g`), then the workers, with the two busiest last
+(`talos-4h8-zy6`, `talos-lx0-6a4`). Confirm the list with `kubectl get nodes`.
+
+**For each node:**
+
+1. Delete its agent pod and wait for the replacement to be Ready. `kubectl
+   rollout status` does not work with `OnDelete`. If `wait` reports no matching
+   resources, the new pod does not exist yet; run it again.
+
+   ```bash
+   kubectl -n kube-system delete pod -l k8s-app=cilium --field-selector spec.nodeName=<node>
+   kubectl -n kube-system wait pod -l k8s-app=cilium --field-selector spec.nodeName=<node> \
+     --for=condition=Ready --timeout=5m
+   kubectl -n kube-system get pods -l k8s-app=cilium --field-selector spec.nodeName=<node> \
+     -L controller-revision-hash
+   kubectl -n kube-system exec <new-pod> -c cilium-agent -- cilium-dbg status --brief   # OK
+   ```
+
+2. **Gateway check.** `probe_success{target=~".*-ingress"}` must read `1` after
+   at least two scrapes, with `IngressPathProbeFailed` not pending. Those probes
+   reach one gateway replica at random, so on a node that hosts a replica also
+   call a backend in an enforced namespace from that replica and expect `200`:
+
+   ```bash
+   kubectl -n jdwlabs-prd get endpointslices                        # backend pod IP and port
+   kubectl -n nginx-gateway get pods --field-selector spec.nodeName=<node>
+   kubectl -n nginx-gateway exec <gateway-pod> -- \
+     curl -sS -o /dev/null -w '%{http_code}\n' --max-time 5 http://<backend-ip>:<port>/
+   ```
+
+   If it fails, see the `platform-gateway-nginx` row in §5.
+
+3. **Pod-to-pod and DNS check**, from a new pod on the node. Use the IP of a
+   CoreDNS pod on a different node:
+
+   ```bash
+   kubectl -n kube-system get pods -l k8s-app=kube-dns -o wide
+   kubectl -n default run netcheck --image=busybox:1.36 --restart=Never --rm -i \
+     --overrides='{"spec":{"nodeName":"<node>"}}' -- sh -c \
+     'nslookup kubernetes.default.svc.cluster.local && wget -qO- -T 5 http://<coredns-ip>:8181/ready'
+   ```
+
+4. Check the four gates in §9.3, then move to the next node.
+
+**Pausing:** stop deleting pods. Nothing advances on its own, but an agent pod
+that is evicted, or a node that joins, starts with the new version. A mixed
+cluster is a transition state: finish or go back rather than leaving it.
+
+**Going back:** revert the change in git and merge the revert. Do not use
+`kubectl rollout undo` or `helm rollback`: Argo CD self-heals the DaemonSet back
+to what git says. For a minor version, read the upstream rollback notes first.
+Once the revert has synced, delete only the pods that had been updated (their
+`controller-revision-hash` differs from the one noted at the start), one node at
+a time with the same checks. If the agent on a node cannot become Ready, revert
+first and then delete that pod.
+
 ## 8. Observability quick-refs
 
 **A node short of page cache:** `NodePageCacheThrashing` names a node that has
