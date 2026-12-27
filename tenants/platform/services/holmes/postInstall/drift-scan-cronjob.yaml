@@ -219,7 +219,10 @@ spec:
                   # not the run: the fingerprint is the set of objects
                   # Prometheus reports, never the model's wording, and no start
                   # time is sent. All four queries are read, so a condition the
-                  # model missed still changes the set.
+                  # model missed still changes the set. The day is part of it
+                  # because a scan never reports a finding as gone: without it,
+                  # the same objects failing again weeks later would pass for a
+                  # repeat.
                   objects() {
                     body=$(curl -sf -m 20 "$prom/api/v1/query" --data-urlencode "query=$2") || return 1
                     printf '%s' "$body" | jq -r --arg c "$1" '
@@ -244,8 +247,13 @@ spec:
                   } > /tmp/objects || : > /tmp/objects
                   affected=$(sort -u /tmp/objects)
                   if [ -n "$affected" ]; then
-                    description=$(printf '%s\n\nAffected objects:\n%s\n' "$description" "$affected")
-                    fingerprint="drift-scan-$(printf '%s' "$affected" | sha256sum | cut -c1-16)"
+                    total=$(printf '%s\n' "$affected" | wc -l)
+                    listed=$(printf '%s\n' "$affected" | head -n 50)
+                    # A cluster-wide failure would outgrow the argument limit
+                    # and the model's context, so only the listing is cut.
+                    [ "$total" -le 50 ] || listed=$(printf '%s\n... and %s more' "$listed" "$((total - 50))")
+                    description=$(printf '%s\n\nAffected objects:\n%s\n' "$description" "$listed")
+                    fingerprint="drift-scan-$(date -u +%Y%m%d)-$(printf '%s' "$affected" | sha256sum | cut -c1-16)"
                   else
                     # With the set unknown nothing may be deduplicated away.
                     fingerprint="drift-scan-$(date -u +%Y%m%d%H)"
