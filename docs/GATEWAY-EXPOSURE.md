@@ -42,12 +42,13 @@ is adequate) or **Follow-up** (see §5).
 | `grafana.jdwlabs.com` | `monitoring/platform-grafana:80` | App login (no anonymous auth) | 302 (to `/login`) | Follow-up: move to Tailscale-only |
 | `vault.jdwlabs.com` | `vault/platform-vault-ui:8200` | App login (token); `/v1/sys/health` is unauthenticated by design and discloses version and seal state | 307 (to `/ui/`) | Follow-up: move to Tailscale-only |
 | `dashboard.jdwlabs.com` | `headlamp/platform-headlamp:80` | App login (OIDC via Dex) | 200 (SPA shell) | Follow-up: ServiceAccount is bound to `cluster-admin`; internet-facing |
-| `dbui.jdwlabs.com` | `database/db-ui:80` | Adminer's own DB login only; no gateway filter | 200 (login form) | Follow-up: raw database login on the public listener |
 | `alertmanager.jdwlabs.com` | `monitoring/platform-kube-prometheus-s-alertmanager:9093` | Basic auth (`AuthenticationFilter alertmanager-auth`, `Opaque` credentials secret) | 401 | OK: must stay reachable for GitHub runners |
 | `longhorn.jdwlabs.com` | `longhorn-system/longhorn-frontend:80` | Basic auth (`AuthenticationFilter longhorn-auth`, `Opaque` credentials secret) | 401 | Follow-up: single shared basic-auth credential in front of a storage admin UI; Tailscale-only preferred |
 
 Removed from the gateway: `prometheus.jdwlabs.com` and `tempo.jdwlabs.com`
-(no auth of their own; Grafana reaches both server-side). Both now return 404.
+(no auth of their own; Grafana reaches both server-side), and
+`dbui.jdwlabs.com` (a raw database login; reached by port-forward,
+[OPERATIONS.md §1](OPERATIONS.md#1-day-2-access)). All three return 404.
 `db.jdwlabs.com` and `charts.jdwlabs.com` have no route and return 404.
 
 The "prd Drift" workflow in the deployments repo posts to
@@ -86,7 +87,7 @@ A route listed there that you did not ask for is an incident.
   runners), or split admin hosts onto a LAN/CIDR-restricted frontend.
   Undecided.
 - **Tailscale-only admin UIs.** ArgoCD, Grafana and Vault are planned to move
-  off the public listener; Headlamp, Adminer and Longhorn are candidates.
+  off the public listener; Headlamp and Longhorn are candidates.
   Off-LAN access depends on the Tailscale subnet router
   ([OPERATIONS.md §1.3](OPERATIONS.md#13-proxmox-cluster-ui-hypervisor-management)).
 - **Headlamp privileges.** The Headlamp ServiceAccount holds `cluster-admin`
