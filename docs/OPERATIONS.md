@@ -684,7 +684,7 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 | One new pod has no working network (DNS fails, or `no route to host` to the kube API) or its node gets `connection refused` from it, while the same pod answers from inside and its neighbours are fine; container restarts do not help | The pod was given the address Cilium uses for `cilium_host` on that node. Cilium takes it from the node's pod range and Flannel's IPAM does not know it is in use. Confirm: the pod's `status.podIP` equals the `(router)` address from `kubectl exec -n kube-system <cilium pod on that node> -c cilium-agent -- cilium-dbg status --all-addresses`. Fix: delete the pod so it gets a new address; a pod owned by a Job is replaced only while the Job has retries left, otherwise wait for the next run or start a new Job. Every node has one such address, so any new pod can hit this. |
 | `platform-gateway-nginx` ingress intermittently `ETIMEDOUT` (not connection-refused) into an `enforce: true` namespace after a cluster-wide Cilium agent restart/upgrade, unenforced namespaces stay reachable, and the affected pods' own health/readiness probes keep passing | A Cilium endpoint desync: the agent restart left most `platform-gateway-nginx` replicas with stale endpoint/policy state, so the NetworkPolicy they should be enforcing against silently drops real traffic while a kube-probe (pod-direct, off-node) never crosses that policy and keeps reporting healthy — zero alerts fire on their own. `IngressPathProbeFailed`/`IngressPathProbeMissing` (`tenants/platform/services/blackbox-exporter/values.yaml`) exist to catch this by probing through the real ingress path rather than trusting kube-probe health. Fix: delete the affected `platform-gateway-nginx` pods so the DaemonSet recreates them with regenerated Cilium endpoints, then verify every replica by hand — a connectivity matrix (`nc`/`curl` from each replica to the backend pod IP) — since the DaemonSet reports `Running` regardless of whether a given pod's endpoint has actually regenerated. This is a different trigger and mechanism from §9's managed-endpoint gap (a pod predating cilium-agent's own startup never gets an endpoint at all); this is a previously-managed endpoint going stale after the agent itself restarts. Live Hubble/`cilium endpoint` confirmation of the exact desync mechanism is still open — it needs an actual agent restart to observe and is deferred to the next natural occurrence. **A benign cause produces the identical `probe_success==0`-with-healthy-backend signature and has actually fired live: this cluster's router cannot hairpin a LAN client back to the cluster's own public IP through its port-forward rule, so any request to a `*.jdwlabs.com` hostname made from a device on the same LAN as the cluster — including, at the time, the blackbox-exporter pod itself — fails identically to a real desync while every backend pod, NodePort, and pod-to-pod path is 100% healthy.** `IngressPathProbeFailed`/`IngressPathProbeMissing` now probe `platform-gateway-nginx`'s in-cluster Service directly rather than the public hostname specifically to rule this out, so a firing of those two alerts can no longer be the hairpin. The hairpin can still mislead a human troubleshooting by hand, though: a manual `curl`/browser check of the public hostname from a LAN workstation reproduces it every time and is not evidence of a cluster-side problem. Distinguish the two before assuming desync: pod-to-pod connectivity to the backend healthy + all 5 gateway replica NodePorts reachable from every node + only the public-hostname path (tested from a LAN client) fails → hairpin, not desync; the same devices reachable off-LAN (e.g. over cellular) confirms it further. Only conclude desync once those checks pass and the Service-targeted probe is still failing. |
 | `statefulset-revisions` warns `N/M pending roll` | A StatefulSet has an applied revision its pods have not adopted — expected under `updateStrategy: OnDelete`, where the controller records a new `updateRevision` but never rolls pods. Nothing is broken; the change is simply not running yet. **Not the Minecraft server pod:** never delete it. If its log mentions a read-only file system, follow [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only); otherwise [Superseded revision](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#superseded-revision). Adopt it elsewhere by deleting the pods deliberately, one at a time, verifying health between each. For Vault, expect a seal after each delete until the auto-unseal CronJob catches up. |
-| `image-drift` warns `declared X, running Y` for a workload, or `DaemonSet update(s) unfinished` | An ArgoCD Application's Deployment/StatefulSet/DaemonSet spec asks for one image tag, but a pod matched by that workload's own selector is still running another. ArgoCD reports the Application Synced regardless — sync only confirms the spec was applied, not that any pod picked it up. Same root cause class as `statefulset-revisions` (stuck rollout, `OnDelete`, or an evicted-but-not-recreated DaemonSet pod), generalized to every workload kind. `DaemonSet update(s) unfinished: N/M pods updated` means some nodes still run the previous pod template, which is expected under `updateStrategy: OnDelete` until each pod is deleted. **Not the Minecraft server pod:** never delete it. If its log mentions a read-only file system, follow [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only); otherwise [Superseded revision](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#superseded-revision). Fix any other workload by recreating the stale pod(s) (`kubectl delete pod <name> -n <ns>`) and re-running `cluster status` to confirm the running tag now matches. |
+| `image-drift` warns `declared X, running Y` for a workload, or `DaemonSet update(s) unfinished` | An ArgoCD Application's Deployment/StatefulSet/DaemonSet spec asks for one image tag, but a pod matched by that workload's own selector is still running another. ArgoCD reports the Application Synced regardless — sync only confirms the spec was applied, not that any pod picked it up. Same root cause class as `statefulset-revisions` (stuck rollout, `OnDelete`, or an evicted-but-not-recreated DaemonSet pod), generalized to every workload kind. `DaemonSet update(s) unfinished: N/M pods updated` means some nodes still run the previous pod template, which is expected under `updateStrategy: OnDelete` until each pod is deleted. **Not the Minecraft server pod:** never delete it. If its log mentions a read-only file system, follow [Volume read-only](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#volume-read-only); otherwise [Superseded revision](https://github.com/jdwillmsen/jdw-deployments/blob/main/docs/minecraft-fwb-joinability-runbook.md#superseded-revision). Fix any other workload by recreating the stale pod(s) (`kubectl delete pod <name> -n <ns>`) and re-running `cluster status` to confirm the running tag now matches. For `kube-system/cilium`, do not recreate the pods together: follow [7.1](#71-updating-cilium-one-node-at-a-time), one node at a time. |
 | `limitrange-adoption` warns `N container(s) predate their namespace LimitRange` | A namespace's `LimitRange` only defaults `resources.requests`/`limits` at pod admission — a one-time mutation on create, not a continuously enforced rule. Pods that existed before the `LimitRange` was applied keep running without the default forever; nothing later reconciles them, and ArgoCD reports the `LimitRange` resource itself Synced regardless. The listed pods are naked (often `BestEffort`) despite the namespace looking policy-governed. Leave the Minecraft server pod alone; it picks the default up when a StatefulSet change next replaces it; the planned restart keeps the same pod. Fix any other pod by recreating the named pod(s) so they re-admit under the current `LimitRange` — for a Deployment/StatefulSet-owned pod, `kubectl delete pod <name> -n <ns>` is enough; for Longhorn `engine-image-*`/`instance-manager-*` pods this happens naturally on the next node drain or Longhorn manager restart. |
 | Detached Longhorn volumes accumulate after a StatefulSet is rebuilt | `longhorn-single` uses `Retain`, so a volume outlives the claim it was created for and never ages out. `platformctl cluster volumes list --class orphaned` reports which are genuinely unclaimed; `platformctl cluster volumes reclaim --all-orphaned --dry-run` shows exactly what a reclaim would delete and mutates nothing; re-run with `--confirm` to delete. Do **not** identify candidates by name or by the volume's own `status.kubernetesStatus.pvcName` — that field records the claim the volume was created for and repeats across every generation of the same StatefulSet, so several volumes carry the identical name and only one is live. The command resolves the claim the other way round, from each PVC's `spec.volumeName`, and refuses any volume a PVC or a `Bound` PersistentVolume still points at. Deleting the `volumes.longhorn.io` object cascades to its replicas and its `Released` PV. |
 | TrueNAS zvols/datasets accumulate after PVCs are deleted | Both TrueNAS classes use `Retain`, so deleting a PVC deletes nothing on the NAS: one `truenas-iscsi` PVC leaks a zvol, an extent, a target and the target-extent mapping; one `truenas-nfs` PVC leaks a dataset and its export. None of it is visible to `kubectl`. `platformctl cluster volumes truenas list --class orphaned` reports what is genuinely unreferenced, `... reclaim --all-orphaned --dry-run` prints the exact per-object delete plan and mutates nothing, and `--confirm` deletes. Do **not** identify candidates by name — a provisioned object is named for the PVC UID it was created for and that name outlives the PV, the PVC and the workload. Liveness is proved only from a PersistentVolume that names the object or an open iSCSI session on a target that exports it; if the session list is unreadable, every zvol is refused. The NAS reports no client state for an NFS export, so that class has no session rung and the PV side is the whole of the evidence. See "Reclaiming leaked TrueNAS volumes" below. |
@@ -935,13 +935,46 @@ done
 diff -u cilium-<current>.yaml cilium-<new>.yaml
 ```
 
-Read the upstream upgrade guide for the target version too, including its
-pre-flight check and its version notes. Then note the current pod hash, and
-record what `platformctl cluster status` reports:
+For a new Cilium version, read the upstream upgrade guide for it, including its
+version notes, and meet its three requirements:
+
+- **One minor release at a time.** Move to the latest patch of the current
+  minor first, then to the next minor. Upstream tests no other upgrade or
+  rollback path.
+- **`upgradeCompatibility`.** For a minor upgrade, set it to the minor first
+  installed here (`upgradeCompatibility: "1.20"` in the values file), in the
+  same change.
+- **Pre-flight check**, before merging. It pre-pulls the new images and checks
+  the existing policies:
+
+  ```bash
+  helm template cilium cilium --repo https://helm.cilium.io --version <new> \
+    -n kube-system -f tenants/platform/services/cilium/values.yaml \
+    --set preflight.enabled=true,agent=false,operator.enabled=false > cilium-preflight.yaml
+  kubectl create -f cilium-preflight.yaml
+  kubectl -n kube-system get ds cilium cilium-pre-flight-check    # READY equal on both
+  kubectl -n kube-system get deploy cilium-pre-flight-check       # READY 1/1
+  kubectl delete -f cilium-preflight.yaml
+  ```
+
+**Record the baseline** before merging: the pod hash, and what these report.
 
 ```bash
 kubectl -n kube-system get pods -l k8s-app=cilium -o wide -L controller-revision-hash
+platformctl cluster status
+platformctl cluster netpol coverage
 ```
+
+**Plan one window for the whole update, with no node reboots in it** (no Talos
+upgrade, drain or power work). A rebooted node re-reads the Cilium ConfigMap
+while keeping its old agent image, and the operator has already moved to the
+new version. Upstream expects all components to run the same version, so finish
+or go back within the window.
+
+**Expected warning:** after a change to the agent's pod template, `image-drift`
+in `platformctl cluster status` warns from the merge until the last agent pod
+is deleted. That warning alone does not count as "worse" for the fourth gate in
+§9.3.
 
 A change to the Cilium ConfigMap alone does not change the pod template, so
 `UP-TO-DATE` stays at 8/8 and `image-drift` stays quiet. Every agent still has
@@ -984,16 +1017,26 @@ half-way, expire the silence so the alert can do its job.
    kubectl -n kube-system exec <new-pod> -c cilium-agent -- cilium-dbg status --brief   # OK
    ```
 
-2. **Gateway check.** `probe_success{target=~".*-ingress"}` must read `1` after
-   at least two scrapes, with `IngressPathProbeFailed` not pending. Those probes
-   reach one gateway replica at random, so on a node that hosts a replica also
-   call a backend in an enforced namespace from that replica and expect `200`:
+2. **Gateway check.** Wait two minutes (two scrapes), then query Prometheus.
+   Every target must read `1`, and `IngressPathProbeFailed` must not be pending:
 
    ```bash
-   kubectl -n jdwlabs-prd get endpointslices                        # backend pod IP and port
-   kubectl -n nginx-gateway get pods --field-selector spec.nodeName=<node>
+   platformctl observability query --datasource prometheus \
+     --query 'probe_success{target=~".*-ingress"}'
+   platformctl observability query --datasource prometheus \
+     --query 'ALERTS{alertname="IngressPathProbeFailed"}'          # no matching series
+   ```
+
+   Those probes reach one gateway replica at random, so on a node that hosts a
+   replica also call `jdwlabs-container-prd`, the service behind
+   `container-prd-ingress`, from that replica and expect `200`:
+
+   ```bash
+   kubectl -n jdwlabs-prd get endpointslices -l kubernetes.io/service-name=jdwlabs-container-prd
+   kubectl -n nginx-gateway get pods --field-selector spec.nodeName=<node> \
+     -l gateway.networking.k8s.io/gateway-name=platform-gateway
    kubectl -n nginx-gateway exec <gateway-pod> -- \
-     curl -sS -o /dev/null -w '%{http_code}\n' --max-time 5 http://<backend-ip>:<port>/
+     curl -sS -o /dev/null -w '%{http_code}\n' --max-time 5 http://<backend-ip>:8080/
    ```
 
    If it fails, see the `platform-gateway-nginx` row in §5.
@@ -1010,17 +1053,36 @@ half-way, expire the silence so the alert can do its job.
 
 4. Check the four gates in §9.3, then move to the next node.
 
-**Pausing:** stop deleting pods. Nothing advances on its own, but an agent pod
-that is evicted, or a node that joins, starts with the new version. A mixed
-cluster is a transition state: finish or go back rather than leaving it.
+**Finishing**, after the last node:
+
+```bash
+kubectl -n kube-system get ds cilium          # UP-TO-DATE 8 of 8, READY 8
+platformctl cluster status                    # no worse than the baseline, image-drift warning gone
+platformctl cluster netpol coverage           # no lower than the baseline
+amtool --alertmanager.url=http://localhost:9093 silence expire <id>
+```
+
+**Pausing:** stop deleting pods, for as short a time as possible. No further
+agent is replaced, but this is not a stable state: an agent that is evicted, or
+a node that joins, starts with the new version, and a node that reboots gives
+its old agent the new config. Finish or go back within the same window.
 
 **Going back:** revert the change in git and merge the revert. Do not use
 `kubectl rollout undo` or `helm rollback`: Argo CD self-heals the DaemonSet back
 to what git says. For a minor version, read the upstream rollback notes first.
-Once the revert has synced, delete only the pods that had been updated (their
-`controller-revision-hash` differs from the one noted at the start), one node at
-a time with the same checks. If the agent on a node cannot become Ready, revert
-first and then delete that pod.
+Once the revert has synced, list the agents:
+
+```bash
+kubectl -n kube-system get pods -l k8s-app=cilium -o custom-columns=\
+'NODE:.spec.nodeName,CONFIG_READ:.status.initContainerStatuses[?(@.name=="config")].state.terminated.startedAt'
+```
+
+Delete the pod on every node whose `CONFIG_READ` (UTC) is later than the
+original merge, one node at a time with the same checks. That covers replaced
+agents and rebooted nodes, including after a ConfigMap-only change, where the
+pod hash never changes. Write the node list down first: a replacement pod also
+shows a later time. If the agent on a node cannot become Ready, revert first
+and then delete that pod. Then run the finishing checks.
 
 ## 8. Observability quick-refs
 
