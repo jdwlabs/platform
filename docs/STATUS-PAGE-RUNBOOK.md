@@ -1,41 +1,47 @@
 # Status Page Incident and Maintenance Runbook
 
-**Template wording below is a proposal until the owner approves it.** The
-status-page host, domain, publishing tool, access path, and external fallback
-are **To be decided**; use the approved choices when this runbook is put into
-operation. Never put internal hostnames, IPs, secrets, player names, or admin
-details on the public page.
+**The owner approved the severity levels, update times, restart window, posting
+rules and public wording below on 2026-12-27.** No status page exists yet. The
+host, domain, publishing tool, access path, outside monitor and fallback channel
+are still open; see [Still open](#still-open). Never put internal hostnames, IPs,
+secrets, player names, or admin details on the public page.
 
 ## Quick reference
 
 | Severity | Public meaning | Post/update cadence |
 |---|---|---|
-| SEV 1 — critical | A core service is broadly unavailable, or world data may be lost or damaged. | Post as soon as confirmed; update at least every 30 minutes. |
-| SEV 2 — major | A major feature or service is unavailable for many users, with no known data loss. | Post as soon as confirmed; update at least hourly. |
-| SEV 3 — minor | Limited impact, degraded behavior, or a single non-core feature is affected. | Post when useful; update at least every 4 hours while active. |
-| Maintenance | Planned, bounded interruption with known affected services and timing. | Announce before the window; update at start, if it runs beyond expectation, and at completion. |
+| SEV 1 (critical) | A core service is broadly unavailable, or world data may be lost or damaged. | Post as soon as confirmed; update at least every 2 hours. |
+| SEV 2 (major) | A major feature or service is unavailable for many users, with no known data loss. | Post as soon as confirmed; update at least every 4 hours. |
+| SEV 3 (minor) | Limited impact, degraded behavior, or a single non-core feature is affected. | Post when useful; update at least once a day while active. |
+| Maintenance | Planned, bounded interruption with known affected services and timing. | Announce before the window; update if it runs beyond expectation, and at completion. |
 
-Cadence is the maximum gap between updates while an incident remains active.
-If there is no change, say that investigation continues. Use UTC and plain
-language. Severity and cadence are proposed operating defaults for owner
-approval.
+Cadence is the maximum gap between updates while an incident remains active. It
+is set to what one person can keep up overnight, because a missed promise reads
+worse than a slower one. If there is no change, say that investigation
+continues. Use UTC and plain language.
+
+## Who posts and edits
+
+- **Only the owner posts incidents.** An agent may draft an update; the owner
+  approves each post before it goes out.
+- **Only the owner edits or overrides the page**, through a reviewed git change.
+  Where that change lands depends on the publishing tool, which is still open.
+- Publish only verified, public-safe information.
 
 ## Publish an incident
 
 1. Confirm the affected public component and user impact using available
    evidence. If uncertain, say what is unknown; do not call it healthy.
-2. **Who posts incidents: open question for the owner.** Until answered,
-   publication ownership and the approved editor list are **To be decided**.
+2. Choose the severity and draft the first update from a template below. The
+   owner approves and posts it.
 3. Acknowledge an automatic status promptly with a human incident update.
    Confirmed impact wins over a green automatic check. If the signal is stale,
    contradictory, or clearly wrong, mark the public state unknown/degraded,
    explain the check is being verified, and record the decision in the
-   announcement. Only an authorized editor may override it; restore automatic
-   reporting after the signal is verified. Exact control and audit mechanism:
-   **To be decided** with the host/tool.
-4. Use the incident template below, update at the severity cadence, then post
-   resolved only after recovery is verified. Avoid promising an ETA unless it
-   is confirmed.
+   announcement. Restore automatic reporting after the signal is verified. The
+   exact override control depends on the publishing tool.
+4. Update at the severity cadence, then post resolved only after recovery is
+   verified. Avoid promising an ETA unless it is confirmed.
 
 ### Announcement templates
 
@@ -49,60 +55,117 @@ Replace bracketed text with confirmed, public-safe details.
 | Resolved | **The problem with [service/feature] is fixed.** It affected [plain impact] from [start UTC] to [end UTC]. [Mention confirmed data impact, or say none was found.] |
 | Planned maintenance | **Planned work on [service/feature] starts [date/time UTC] and is expected to last [owner-confirmed duration].** It may be unavailable during that time. We’ll post if the work runs longer. |
 
+### Ready-made texts
+
+| Situation | Text |
+|---|---|
+| Daily FWB restart | **The FWB server restarts every day at 16:40 UTC.** It is usually back within 5 minutes. If it is still down at 16:55 UTC, we’ll post an update here. |
+| Possible world loss | **We’re investigating a problem with the FWB world.** Some recent building or items may be affected. We don’t know the extent yet. We’ll share another update by [UTC time]. |
+| App outage | **We’re investigating a problem with [app name].** Some people may be unable to open it or sign in. We’ll share another update by [UTC time]. |
+| Monitoring delayed | **Our monitoring data is delayed, so the status shown here may be out of date.** We have no reports of a service problem. We’ll share another update by [UTC time]. |
+
+Use "We have no reports of a service problem" only when it is true.
+
 ## FWB daily restart and maintenance
 
-The recurring FWB restart window begins at **16:40 UTC**, as recorded in
-[status-page-design.md, §1](status-page-design.md#1-recommendation-and-content-split).
-The design doc requires confirming the expected duration before configuring a
-window. **Normal restart length is an open question for the owner.** Until
-confirmed, do not invent a duration or suppress checks for a guessed interval;
-publish a maintenance notice with the expected duration left pending owner
-confirmation. The exact scheduling control is **To be decided** with the host.
+FWB restarts every day at **16:40 UTC**
+([status-page-design.md, §1](status-page-design.md#1-recommendation-and-content-split)).
+It is usually back within 5 minutes. The maintenance window is **16:40 to 16:55
+UTC**, which leaves room for a countdown when players are online and for a second
+restart. Suppress checks for that window only.
 
-- Before: confirm what is affected, the owner-approved duration, and whether
-  an incident is already active. Announce the UTC window in advance.
-- At 16:40 UTC: post that the restart has begun. Treat impact beyond the
-  confirmed window as an incident, not routine maintenance.
-- After: verify service recovery, post monitoring, then resolved. If recovery
-  is not verified, keep the incident active and continue the normal cadence.
+- The daily text above is a standing notice, so a normal restart needs no post.
+- Before 16:40: if an FWB incident is already open, keep it open. The window
+  must not hide it.
+- At 16:55 UTC: if FWB still can't be joined, it is an incident, not maintenance.
+  Post it and follow its severity cadence.
+- Other planned work: use the planned maintenance template, with a duration the
+  owner confirmed.
 
-## Editor access and status-host outage
-
-Only owner-designated editors may publish or override statuses. **Who is
-authorized to edit and who posts incidents are open owner decisions.** Until
-decided, editor identities, access method, and credential recovery are **To be
-decided**. Editors should use least privilege and publish only verified,
-public-safe information.
+## Status-host outage
 
 If the status page itself is unreachable, do not treat that as proof that
-services are down or healthy. Verify the page from an independent connection
-and check the host through its approved external monitoring path. The host,
-monitor, alternate announcement channel, and recovery steps are all **To be
-decided**. Once available, publish a status-host incident with the known
-start/end times and any confirmed loss of status visibility. Do not disclose
-private access details.
+services are down or healthy. Check the page from an independent connection.
+Once it is back, publish a status-host incident with the known start/end times
+and any confirmed loss of status visibility. Do not disclose private access
+details. The outside monitor, the fallback channel and the recovery steps are
+still open.
 
-## Dry-run checklist
+## Paper dry runs
 
-These are paper exercises; no dry run is claimed as completed. For each
-scenario, name the public impact, choose severity, draft the first update,
-identify the next update deadline, decide how automatic status is handled,
-and state the recovery evidence needed before resolution. Do not invent
-commands, destinations, or account names.
+Walked through on paper on 2026-12-27. Times and events are invented; nothing was
+published, and no live system was touched. Repeat them on the real page once it
+exists.
 
-| Scenario | Paper walkthrough and ambiguity check |
-|---|---|
-| Scheduled restart | At 16:40 UTC the restart begins. Publish planned maintenance using only the owner-confirmed duration. If duration is not confirmed, the template cannot be completed: keep the recurring suppression unset and ask the owner for the duration before announcing an estimate. If service is still unavailable after the confirmed window, change to an incident and apply its severity cadence. Resolve only after join/service recovery is verified. |
-| World loss | A world-loss signal or report is credible but not yet fully assessed. Treat possible data loss as SEV 1; say world data may be affected, avoid naming players or internal signals, and update within 30 minutes even if scope remains unknown. Acknowledge/override a green automatic state because confirmed evidence takes precedence; record why. Do not claim recovery until world integrity and the owner-approved recovery outcome are verified. If data loss is ruled out, correct the announcement plainly. |
-| App outage | A public app is confirmed unavailable. Use SEV 2 unless impact is limited to one non-core feature (SEV 3); name the app in user terms, not its internal service. If an automatic check disagrees, verify from an independent public path and mark unknown/degraded meanwhile. Update hourly for SEV 2 or every 4 hours for SEV 3; resolve after a successful public-path check. |
-| Collector outage | Monitoring pushes stop, so reported status may be stale. Do not leave the affected component green: mark it unknown/degraded, say monitoring data is delayed, and investigate the collector separately from service health. Use SEV 2 only if user-facing impact is confirmed; otherwise SEV 3 for loss of visibility. Follow that cadence, restore automatic reporting after fresh data is verified, and do not resolve a service incident based only on the collector recovering. |
+### Scheduled restart that runs long
 
-## Owner decisions needed
+- **Impact and severity:** players can't join FWB. Maintenance from 16:40; at
+  16:55 it is still down, so it becomes an incident. No sign of data loss: SEV 2.
+- **First update, 16:55:** "We’re investigating the FWB server. Some people may be
+  unable to join. We’ll share another update by 20:55 UTC."
+- **Automatic status:** suppressed until 16:55, then left to show the failure.
+- **Resolve when:** a join succeeds from outside and world data reads good.
+  "The problem with the FWB server is fixed. It affected joining from 16:40 to
+  17:20 UTC. No data loss was found."
+- **Found:** the levels don't say whether FWB alone counts as a core service. This
+  run assumes it does not, unless world data is at risk. See
+  [Still open](#still-open).
 
-- What is the normal FWB restart duration, including any grace before treating
-  it as an incident?
-- Who posts incidents, and which people may edit or override the page?
-- Which independent status host, domain, publishing tool, access path, external
-  monitor, and alternate announcement channel are approved?
-- Are the proposed severity levels, update cadences, and template wording
-  approved?
+### World loss
+
+- **Impact and severity:** a credible sign that part of the FWB world is missing.
+  Possible data loss is SEV 1, even before the scope is known.
+- **First update, 02:10:** "We’re investigating a problem with the FWB world. Some
+  recent building or items may be affected. We don’t know the extent yet. We’ll
+  share another update by 04:10 UTC."
+- **Automatic status:** override a green state; confirmed evidence wins, and the
+  world check can lag. Record why, without naming signals or players.
+- **Resolve when:** the world is verified intact or restored, and the owner has
+  accepted the outcome. State any confirmed loss plainly. If nothing was lost,
+  correct the first update.
+- **Found:** the text doesn't say whether people can keep playing. If the server is
+  stopped, add "The server is offline while we check."
+
+### App outage
+
+- **Impact and severity:** a public app won't open. SEV 2 when many users are
+  affected, for example at sign-in; SEV 3 for one non-core feature.
+- **First update, 13:00, SEV 2:** "We’re investigating a problem with [app name].
+  Some people may be unable to open it or sign in. We’ll share another update by
+  17:00 UTC." For SEV 3, the next update is due by 13:00 the next day.
+- **Automatic status:** if a check still shows good, open the app from an outside
+  connection and mark it unknown/degraded meanwhile.
+- **Resolve when:** the app opens and sign-in works from an outside connection.
+- **Found:** several public apps have no outside check yet
+  ([status-page-design.md, §2](status-page-design.md#2-components-and-observed-signals)),
+  so until one exists, a person has to confirm both the outage and the recovery.
+
+### Collector outage
+
+- **Impact and severity:** monitoring data stops arriving, so the page may be out of
+  date. SEV 3, unless a user-facing problem is confirmed as well.
+- **First update, 09:00:** "Our monitoring data is delayed, so the status shown here
+  may be out of date. We have no reports of a service problem. We’ll share another
+  update by 09:00 UTC tomorrow."
+- **Automatic status:** mark affected components unknown/degraded; never leave them
+  green.
+- **Resolve when:** fresh data has arrived and been checked. That closes this
+  incident only, never a separate service incident.
+- **Found:** a full site outage also stops the collector, so it looks the same at
+  first. Try one public service from outside before using the "no reports"
+  sentence.
+
+## Still open
+
+These belong to the "Host independent status service" work in
+[status-page-design.md, §5](status-page-design.md#5-follow-up-work). Nothing here
+is approved, and it includes a running cost, a DNS change and public exposure.
+
+- Status host and provider.
+- Public address.
+- How the owner reaches the editing side, and the publishing tool.
+- The outside check that watches the status host.
+- The fallback channel when the page is down.
+
+One question came out of the dry runs: is FWB being down, with no sign of data
+loss, SEV 1 or SEV 2? The runs assume SEV 2.
