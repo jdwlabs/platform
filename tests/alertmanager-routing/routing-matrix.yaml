@@ -402,5 +402,9 @@ repeat_intervals:
     interval: 4h
   - path: ['alertname = "AiSreRelayInvestigatingNothing"']
     interval: 24h
+  - path: ['tenant = "jdwlabs"', 'severity = "warning"']
+    interval: 24h
+  - path: ['tenant = "dotablaze-tech"', 'severity = "warning"']
+    interval: 24h
   - path: ['tenant = "jdwillmsen"', 'severity = "warning"']
     interval: 24h

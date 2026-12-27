@@ -1241,7 +1241,7 @@ independent senders on unrelated schedules:
 
 | Sender | Carries | Timing |
 |---|---|---|
-| Alertmanager `discord` receiver | the raw alert — labels, summary, runbook link | Alertmanager's `group_wait`/`repeat_interval` (30s / 4h; 24h for `jdwillmsen` warnings) |
+| Alertmanager `discord` receiver | the raw alert — labels, summary, runbook link | Alertmanager's `group_wait`/`repeat_interval` (30s / 4h; 24h for warnings with a `tenant` label) |
 | `ai-sre` relay's own Discord post | **the Holmes RCA**, plus any Jira ticket and gated PR it opened | whenever the investigation finishes, and only once per dedupe window |
 
 The RCA is only ever in the relay's message. The Alertmanager one arrives
