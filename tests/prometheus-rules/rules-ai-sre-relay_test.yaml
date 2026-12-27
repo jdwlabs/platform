@@ -132,14 +132,15 @@ tests:
         eval_time: 10h
         exp_samples: []
 
-  # Investigated once a day, shortly after midnight, and repeated every hour.
+  # Investigated once a day and repeated every hour. On the third day the scan
+  # after midnight failed, so the investigation came an hour late.
   - name: a drift finding that stands for days does not fire
     interval: 1h
     input_series:
       - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
         values: '1+0x100'
       - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
-        values: '0 1+0x23 2+0x23 3+0x23 4+0x23'
+        values: '0 1+0x23 2+0x24 3+0x22 4+0x23'
       - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
         values: '0+1x100'
     promql_expr_test:
