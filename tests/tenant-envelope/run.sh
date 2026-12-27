@@ -256,6 +256,16 @@ for label, namespace in (
     else:
         print(f"  [ok] {label} is refused at render")
 
+# --- a chart's own policy does not widen a restricted workload ---------------
+
+# The flows below see only what the envelope renders, so a policy shipped by
+# the workload's own chart would admit callers without failing one of them.
+holmes = yaml.safe_load((root / "tenants/platform/services/holmes/values.yaml").read_text())
+if (holmes.get("networkPolicy") or {}).get("enabled") is not False:
+    fail("holmes: networkPolicy.enabled has to be false; tenant.yaml names its callers")
+else:
+    print("  [ok] holmes: the chart's own network policy is off")
+
 # --- the flows ---------------------------------------------------------------
 
 cases = (yaml.safe_load(FLOWS.read_text()) or {}).get("flows") or []

@@ -76,6 +76,21 @@ namespaces:
   - name: ai-sre
     quotaTier: platform
     networkPolicy: platform
+    # Holmes runs tools for its caller, so only the two that have a reason to,
+    # the alert relay and the drift scan, are admitted. Kubelet probes keep
+    # their own allow.
+    restrictedIngressApps: [holmes]
+    extraNetworkPolicies:
+      - name: holmes-allow-callers
+        spec:
+          podSelector:
+            matchLabels: {app: holmes}
+          policyTypes: [Ingress]
+          ingress:
+            - from:
+                - podSelector:
+                    matchExpressions:
+                      - {key: app, operator: In, values: [ai-sre-relay, holmes-drift-scan]}
   - name: reloader
     quotaTier: platform
     networkPolicy: platform

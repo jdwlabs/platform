@@ -10,6 +10,11 @@ revisionHistoryLimit: 0
 apiAuth:
   enabled: false
 
+# Who may call Holmes is set in tenant.yaml. Policies only add, and the chart's
+# own one admits its callers from every namespace, so it stays off.
+networkPolicy:
+  enabled: false
+
 # Opt-in for Reloader (installed via the platform GitOps path, not yet
 # live): rolls this Deployment when holmes-llm above is rotated.
 # commonAnnotations (confirmed by render to reach the Deployment's own
