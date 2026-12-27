@@ -635,7 +635,7 @@ func checkAllApplicationsHealthy(ctx context.Context, dyn dynamic.Interface) Res
 
 // checkArgoWorkloadImageDrift flags workloads whose ArgoCD-managed pod
 // template declares one image tag while the pods actually observed running
-// report another.
+// report another, and DaemonSets whose update has not reached every node.
 //
 // ArgoCD marks a workload Synced the moment its spec is applied to the API
 // server — that is a declaration, not an observation. A StatefulSet under
@@ -656,7 +656,7 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 		return Failf("list applications: %v", err)
 	}
 
-	var drifted []string
+	var drifted, unfinished []string
 	checked := 0
 	for _, app := range apps.Items {
 		resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
@@ -670,6 +670,17 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 			name, _ := res["name"].(string)
 			if ns == "" || name == "" {
 				continue
+			}
+
+			// One updated pod is enough to satisfy the tag comparison below, so
+			// a DaemonSet's progress is read from its status instead.
+			if kind == "DaemonSet" {
+				ds, err := kube.AppsV1().DaemonSets(ns).Get(ctx, name, metav1.GetOptions{})
+				if err == nil {
+					if pending := daemonSetRolloutPending(ds); pending != "" {
+						unfinished = append(unfinished, fmt.Sprintf("%s/%s (DaemonSet): %s", ns, name, pending))
+					}
+				}
 			}
 
 			declared, selector, err := workloadTemplate(ctx, kube, kind, ns, name)
@@ -710,13 +721,36 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 		}
 	}
 
+	var warnings []string
+	if len(drifted) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d workload(s) running a different tag than declared: %s",
+			len(drifted), strings.Join(drifted, "; ")))
+	}
+	if len(unfinished) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d DaemonSet update(s) unfinished: %s",
+			len(unfinished), strings.Join(unfinished, "; ")))
+	}
+	if len(warnings) > 0 {
+		return Warn(strings.Join(warnings, "; "))
+	}
 	if checked == 0 {
 		return Pass("no ArgoCD-managed workload had running pods available to verify")
 	}
-	if len(drifted) == 0 {
-		return Passf("declared image observed running on all %d verified workload(s)", checked)
+	return Passf("declared image observed running on all %d verified workload(s)", checked)
+}
+
+// daemonSetRolloutPending describes why a DaemonSet's current template is not
+// yet on every node, or returns "" when it is.
+func daemonSetRolloutPending(ds *appsv1.DaemonSet) string {
+	// Until the controller has seen the latest spec, its counts describe the
+	// previous one.
+	if ds.Status.ObservedGeneration < ds.Generation {
+		return fmt.Sprintf("generation %d not yet observed by the controller", ds.Generation)
 	}
-	return Warnf("%d workload(s) running a different tag than declared: %s", len(drifted), strings.Join(drifted, "; "))
+	if ds.Status.UpdatedNumberScheduled < ds.Status.DesiredNumberScheduled {
+		return fmt.Sprintf("%d/%d pods updated", ds.Status.UpdatedNumberScheduled, ds.Status.DesiredNumberScheduled)
+	}
+	return ""
 }
 
 // workloadTemplate returns the declared container images and pod selector for

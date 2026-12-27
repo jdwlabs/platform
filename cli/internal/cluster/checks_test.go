@@ -386,6 +386,77 @@ func TestCheckArgoWorkloadImageDrift_StuckRolloutIsSurfaced(t *testing.T) {
 	}
 }
 
+// A DaemonSet that replaces pods only on deletion can sit half-updated for
+// as long as nobody deletes the rest, and the one new pod is enough to satisfy
+// a tag-only comparison.
+func TestCheckArgoWorkloadImageDrift_DaemonSetRollout(t *testing.T) {
+	cases := []struct {
+		name       string
+		generation int64
+		status     appsv1.DaemonSetStatus
+		want       Status
+		wantInMsg  string
+	}{
+		{
+			name:       "half updated",
+			generation: 2,
+			status:     appsv1.DaemonSetStatus{ObservedGeneration: 2, DesiredNumberScheduled: 2, UpdatedNumberScheduled: 1},
+			want:       StatusWarn,
+			wantInMsg:  "1/2 pods updated",
+		},
+		{
+			name:       "nothing updated yet",
+			generation: 2,
+			status:     appsv1.DaemonSetStatus{ObservedGeneration: 2, DesiredNumberScheduled: 2},
+			want:       StatusWarn,
+			wantInMsg:  "0/2 pods updated",
+		},
+		{
+			name:       "status older than the spec",
+			generation: 2,
+			status:     appsv1.DaemonSetStatus{ObservedGeneration: 1, DesiredNumberScheduled: 2, UpdatedNumberScheduled: 2},
+			want:       StatusWarn,
+			wantInMsg:  "not yet observed",
+		},
+		{
+			name:       "fully updated",
+			generation: 2,
+			status:     appsv1.DaemonSetStatus{ObservedGeneration: 2, DesiredNumberScheduled: 2, UpdatedNumberScheduled: 2},
+			want:       StatusPass,
+			wantInMsg:  "verified",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			selector := map[string]string{"k8s-app": "cilium"}
+			ds := &appsv1.DaemonSet{
+				ObjectMeta: metav1.ObjectMeta{Name: "cilium", Namespace: "kube-system", Generation: tc.generation},
+				Spec: appsv1.DaemonSetSpec{
+					Selector: &metav1.LabelSelector{MatchLabels: selector},
+					Template: corev1.PodTemplateSpec{
+						Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "quay.io/cilium/cilium:v1.20.4"}}},
+					},
+				},
+				Status: tc.status,
+			}
+			app := newApplication("platform-cilium", []map[string]any{
+				{"kind": "DaemonSet", "namespace": "kube-system", "name": "cilium", "group": "apps", "version": "v1"},
+			})
+			kube := fake.NewSimpleClientset(ds,
+				newRunningPod("kube-system", "cilium-new", selector, "quay.io/cilium/cilium:v1.20.4"),
+				newRunningPod("kube-system", "cilium-old", selector, "quay.io/cilium/cilium:v1.20.3"),
+			)
+			r := checkArgoWorkloadImageDrift(context.Background(), kube, newDynamicApps(app))
+			if r.Status != tc.want {
+				t.Fatalf("expected %s, got %s: %s", tc.want, r.Status, r.Message)
+			}
+			if !strings.Contains(r.Message, tc.wantInMsg) {
+				t.Errorf("message %q missing %q", r.Message, tc.wantInMsg)
+			}
+		})
+	}
+}
+
 func TestCheckArgoWorkloadImageDrift_AdoptedPasses(t *testing.T) {
 	app := newApplication("platform-vault", []map[string]any{
 		{"kind": "StatefulSet", "namespace": "vault", "name": "platform-vault", "group": "apps", "version": "v1"},
