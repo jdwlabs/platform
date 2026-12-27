@@ -565,11 +565,14 @@ tests:
       - series: 'truenas_exporter_dial_ok'
         values: '0+0x2'
     alert_rule_test:
+      - eval_time: 9m
+        alertname: TrueNASPrometheusExporterDown
+        exp_alerts: []
       - eval_time: 11m
         alertname: TrueNASPrometheusExporterDown
         exp_alerts:
           - exp_labels:
-              severity: warning
+              severity: critical
               job: truenas-prometheus-exporter
             exp_annotations:
               summary: "TrueNAS API-polling exporter is not scrapeable"
@@ -588,6 +591,37 @@ tests:
                 is never retried. Check the pod's logs for the reason; for a
                 rejection rotate kv/truenas-prometheus (not kv/truenas-csi) and
                 restart the pod.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+
+  - interval: 1m
+    name: a short restart of the exporter stays quiet
+    input_series:
+      - series: 'up{job="truenas-prometheus-exporter"}'
+        values: '1+0x4 0+0x4 1+0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: TrueNASPrometheusExporterDown
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: TrueNASPrometheusExporterDown
+        exp_alerts: []
+
+  - interval: 1m
+    name: an exporter with no scrape target at all is critical after 10m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: TrueNASPrometheusExporterDown
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: TrueNASPrometheusExporterDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: truenas-prometheus-exporter
+            exp_annotations:
+              summary: "TrueNAS API-polling exporter is not scrapeable"
+              description: "truenas-prometheus-exporter has been unscrapeable for 10m. Pool state, capacity, temperature and SMART alerting are blind until it recovers."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
   - interval: 1m

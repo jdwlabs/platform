@@ -543,12 +543,17 @@ spec:
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
         # The dead-man's switch for this exporter, mirroring
-        # TrueNASGraphiteExporterDown's role for the push pipeline.
+        # TrueNASGraphiteExporterDown's role for the push pipeline. Critical
+        # because an untenanted warning never reaches a person, and nothing
+        # else says disk health is unwatched. absent() covers a pod that never
+        # got an address: it leaves no target, so there is no up series to be 0.
         - alert: TrueNASPrometheusExporterDown
-          expr: up{job="truenas-prometheus-exporter"} == 0
+          expr: |
+            up{job="truenas-prometheus-exporter"} == 0
+              or absent(up{job="truenas-prometheus-exporter"})
           for: 10m
           labels:
-            severity: warning
+            severity: critical
           annotations:
             summary: "TrueNAS API-polling exporter is not scrapeable"
             description: "truenas-prometheus-exporter has been unscrapeable for 10m. Pool state, capacity, temperature and SMART alerting are blind until it recovers."
