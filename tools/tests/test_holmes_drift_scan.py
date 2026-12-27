@@ -124,12 +124,20 @@ def series(*pods: str) -> list:
     return [{"namespace": "apps", "pod": pod, "container": "main"} for pod in pods]
 
 
-def escalate(wording: str, restarting: list, listing_down: bool = False) -> dict:
+def escalate(
+    wording: str,
+    restarting: list,
+    listing_down: bool = False,
+    day: str = "20260102",
+) -> dict:
     shell, flags, script = scan_command()
     with tempfile.TemporaryDirectory() as tmp:
         stub = Path(tmp) / "curl"
         stub.write_text(ESCALATION_STUB)
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
+        clock = Path(tmp) / "date"
+        clock.write_text(f"#!/bin/sh\necho {day}\n")
+        clock.chmod(clock.stat().st_mode | stat.S_IXUSR)
         sent = Path(tmp) / "relay.json"
         env = {
             "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}",
@@ -160,6 +168,20 @@ class DriftScanIdentity(unittest.TestCase):
         later = escalate("two pods are crash looping", series("two", "one"))
         self.assertEqual(first["fingerprint"], later["fingerprint"])
         self.assertNotIn("startsAt", first)
+
+    def test_same_finding_is_new_again_the_next_day(self):
+        first = escalate("restarts", series("one"))
+        later = escalate("restarts", series("one"), day="20260103")
+        self.assertNotEqual(first["fingerprint"], later["fingerprint"])
+
+    def test_long_finding_is_cut_but_still_identified_in_full(self):
+        pods = [f"pod-{n:04}" for n in range(1500)]
+        full = escalate("restarts", series(*pods))
+        shorter = escalate("restarts", series(*pods[:-1]))
+        description = full["annotations"]["description"]
+        self.assertIn("... and 1450 more", description)
+        self.assertLess(len(description), 5000)
+        self.assertNotEqual(full["fingerprint"], shorter["fingerprint"])
 
     def test_changed_finding_gets_a_new_identity(self):
         before = escalate("restarts", series("one"))
