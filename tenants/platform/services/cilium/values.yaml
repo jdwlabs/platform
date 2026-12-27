@@ -13,6 +13,14 @@ cni:
   # an active setting — it starts mattering the moment customConf changes.
   exclusive: false
 
+# The default replaces agents two nodes at a time as soon as a change syncs.
+# With OnDelete a node keeps its agent until that pod is deleted, so each node
+# can be checked before the next. Every change to the agent, configuration
+# included, therefore needs its pods deleted one by one to take effect.
+updateStrategy:
+  type: OnDelete
+  rollingUpdate: null
+
 # Flannel forwards and masquerades. Cilium must do neither.
 routingMode: native
 enableIPv4Masquerade: false
