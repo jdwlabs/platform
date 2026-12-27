@@ -22,9 +22,8 @@ outage would take an in-cluster page down too.
 - **Internal:** all §2 signals, including TPS, join stage, chunk ledgers,
   backup ages/sizes, crew fleet/event-store state, CNPG, nodes, API servers,
   and Argo CD. Protect with Tailscale ACLs.
-- **Maintenance:** show the nightly 16:40 UTC FWB restart as a recurring
-  window once its expected duration is confirmed; suppress only that short
-  window, not longer failures.
+- **Maintenance:** show the daily FWB restart as a recurring window, 16:40 to
+  16:55 UTC; suppress only that short window, not longer failures.
 
 ## 2. Components and observed signals
 
@@ -90,7 +89,7 @@ collector-stop and cluster-outage cases.
 | Build outbound collector | Map approved signals to external pushes; redact public payload; ≤60 s heartbeat; explicit no-data handling. | Pushes work over 443; failures degrade page; stopped collector degrades page; public render contains no internal names/IPs/admin tools. | R3 (secrets, production) |
 | Incident/maintenance runbook | Severity/update cadence, announcement templates, 16:40 UTC duration/grace, ack/override, editor workflow, status-host-down procedure. | Dry run covers restart, world loss, app outage, collector outage; owner approves public wording. | R1 docs; deploy config R3 |
 
-Operational procedure and paper dry-run steps: [Status Page Incident and
+Operational procedure and paper dry runs: [Status Page Incident and
 Maintenance Runbook](STATUS-PAGE-RUNBOOK.md).
 
 Existing dependency: admin UIs remain internet-exposed until the Tailscale-only
@@ -103,8 +102,8 @@ plan lands; the public page must never link them.
 | Status host and domain? | Small VPS at a different provider/region; `status.jdwlabs.com` if the wildcard DNS setup preserves an explicit record, else a dedicated status domain. DNS/Vault changes need owner approval. |
 | Public detail level? | Publish Join / World data / Backups current only; hide TPS, sizes, targets, CNPG, nodes, Argo CD. |
 | Email subscriptions? | Defer; Gatus has none found. Add Cachet only if required, or choose it up front for editorial/subscriber needs. |
-| Who edits incidents, and where? | Start with reviewed git announcements plus runbook. If non-engineers must publish live without a PR, choose Cachet. |
-| Expected FWB restart duration? | Owner confirms normal downtime/grace; then set the recurring 16:40 UTC window without masking longer failures. |
+| Who edits incidents, and where? | Decided: only the owner, through reviewed git announcements. See the [runbook](STATUS-PAGE-RUNBOOK.md#who-posts-and-edits). |
+| Expected FWB restart duration? | Decided: usually back within 5 minutes, window 16:40 to 16:55 UTC, an incident after that. |
 | Public history window? | Show 24h/7d first; retain raw results at least 30 days, then decide 30d uptime after measuring storage. |
 | Include proving-grounds? | Leave the test server off the public page unless external testers depend on it; optionally include internally. |
 | Status host dies? | Missing/stale appears failed or unknown, never operational; use an external dead-man check and rehearse failure. |
