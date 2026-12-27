@@ -18,6 +18,18 @@
 # a real one.
 
 x-pods:
+  holmes: &holmes
+    pod: {namespace: ai-sre, labels: {app: holmes}}
+  relay: &relay
+    pod: {namespace: ai-sre, labels: {app: ai-sre-relay}}
+  driftScan: &driftScan
+    pod: {namespace: ai-sre, labels: {app: holmes-drift-scan}}
+  unlabelled: &unlabelled
+    pod: {namespace: ai-sre, labels: {}}
+  litellm: &litellm
+    pod: {namespace: ai-sre, labels: {app.kubernetes.io/name: litellm}}
+  relayElsewhere: &relayElsewhere
+    pod: {namespace: monitoring, labels: {app: ai-sre-relay}}
   bedrock: &bedrock
     pod: {namespace: jdwillmsen-prd, labels: {app: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock}}
   agent: &agent
@@ -62,6 +74,19 @@ x-pods:
     pod: {namespace: jdwlabs-prd, labels: {app: usersrole-prd}}
 
 flows:
+  # --- the investigation API -------------------------------------------------
+  - {name: alert relay calls holmes, seen: chart, from: *relay, to: *holmes, port: 5050, expect: allow}
+  - {name: drift scan calls holmes, seen: chart, from: *driftScan, to: *holmes, port: 5050, expect: allow}
+  - {name: kubelet probes holmes, seen: chart, from: {ip: 10.244.7.1}, to: *holmes, port: 5050, expect: allow}
+  - {name: an unlabelled neighbour cannot call holmes, seen: guard, from: *unlabelled, to: *holmes, port: 5050, expect: deny}
+  - {name: another neighbour cannot call holmes, seen: guard, from: *litellm, to: *holmes, port: 5050, expect: deny}
+  - {name: a caller's label in another namespace admits nothing, seen: guard, from: *relayElsewhere, to: *holmes, port: 5050, expect: deny}
+  - {name: the gateway cannot call holmes, seen: guard, from: *gateway, to: *holmes, port: 5050, expect: deny}
+  - {name: a node tunnel address cannot call holmes, seen: guard, from: {ip: 10.244.7.0}, to: *holmes, port: 5050, expect: deny}
+  - {name: another node cannot call holmes, seen: guard, from: {entity: remote-node}, to: *holmes, port: 5050, expect: deny}
+  - {name: alerts still reach the relay, seen: chart, from: *prometheus, to: *relay, port: 8080, expect: allow}
+  - {name: drift scan reports to the relay, seen: chart, from: *driftScan, to: *relay, port: 8080, expect: allow}
+
   # --- inside the namespace --------------------------------------------------
   - {name: agent holds a session on the game port, seen: hubble, from: *agent, to: *bedrock, port: 31132, protocol: UDP, expect: allow}
   - {name: agent reads the console bridge, seen: hubble, from: *agent, to: *bedrock, port: 8766, expect: allow}
