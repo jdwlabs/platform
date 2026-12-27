@@ -50,9 +50,33 @@
       "matchPackageNames": ["registry.k8s.io/sig-storage/**"],
       "groupName": "truenas-csi sidecars",
       "groupSlug": "truenas-csi-sidecars"
+    },
+    {
+      "description": "The Vault server, injector agent and unseal client images move together, outside the weekly batch, and only a person merges them: a pinned version reaches a member whenever that member next restarts.",
+      "matchPackageNames": ["hashicorp/vault"],
+      "matchDatasources": ["docker"],
+      "groupName": "vault images",
+      "groupSlug": "vault-images",
+      "automerge": false
     }
   ],
   "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Vault server and injector agent image tags pinned in the chart values",
+      "managerFilePatterns": ["/^tenants/platform/services/vault/values\\.yaml$/"],
+      "matchStrings": ["(?:image|agentImage):\\s*\\n\\s*tag: \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "hashicorp/vault",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Vault client image of the unseal CronJob",
+      "managerFilePatterns": ["/^tenants/platform/services/vault/postInstall/vault-unseal-cronjob\\.yaml$/"],
+      "matchStrings": ["image: hashicorp/vault:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]+)"],
+      "depNameTemplate": "hashicorp/vault",
+      "datasourceTemplate": "docker"
+    },
     {
       "customType": "regex",
       "description": "Chart pins in tenant manifests served from HTTPS Helm repositories (chart/repo/revision triples)",
