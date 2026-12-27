@@ -2,12 +2,14 @@ package cluster
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,6 +18,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/jdwlabs/platform/internal/cilium"
 )
@@ -452,6 +455,33 @@ func TestCheckArgoWorkloadImageDrift_DaemonSetRollout(t *testing.T) {
 			}
 			if !strings.Contains(r.Message, tc.wantInMsg) {
 				t.Errorf("message %q missing %q", r.Message, tc.wantInMsg)
+			}
+		})
+	}
+}
+
+func TestCheckArgoWorkloadImageDrift_DaemonSetGetError(t *testing.T) {
+	gr := schema.GroupResource{Group: "apps", Resource: "daemonsets"}
+	cases := []struct {
+		name string
+		err  error
+		want Status
+	}{
+		{"forbidden", k8serrors.NewForbidden(gr, "cilium", errors.New("denied")), StatusWarn},
+		{"not found", k8serrors.NewNotFound(gr, "cilium"), StatusPass},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newApplication("platform-cilium", []map[string]any{
+				{"kind": "DaemonSet", "namespace": "kube-system", "name": "cilium", "group": "apps", "version": "v1"},
+			})
+			kube := fake.NewSimpleClientset()
+			kube.PrependReactor("get", "daemonsets", func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, tc.err
+			})
+			r := checkArgoWorkloadImageDrift(context.Background(), kube, newDynamicApps(app))
+			if r.Status != tc.want {
+				t.Fatalf("expected %s, got %s: %s", tc.want, r.Status, r.Message)
 			}
 		})
 	}

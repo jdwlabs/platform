@@ -656,7 +656,7 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 		return Failf("list applications: %v", err)
 	}
 
-	var drifted, unfinished []string
+	var drifted, unfinished, unreadable []string
 	checked := 0
 	for _, app := range apps.Items {
 		resources, _, _ := unstructured.NestedSlice(app.Object, "status", "resources")
@@ -676,7 +676,11 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 			// a DaemonSet's progress is read from its status instead.
 			if kind == "DaemonSet" {
 				ds, err := kube.AppsV1().DaemonSets(ns).Get(ctx, name, metav1.GetOptions{})
-				if err == nil {
+				switch {
+				case k8serrors.IsNotFound(err):
+				case err != nil:
+					unreadable = append(unreadable, fmt.Sprintf("%s/%s (DaemonSet): %v", ns, name, err))
+				default:
 					if pending := daemonSetRolloutPending(ds); pending != "" {
 						unfinished = append(unfinished, fmt.Sprintf("%s/%s (DaemonSet): %s", ns, name, pending))
 					}
@@ -729,6 +733,10 @@ func checkArgoWorkloadImageDrift(ctx context.Context, kube kubernetes.Interface,
 	if len(unfinished) > 0 {
 		warnings = append(warnings, fmt.Sprintf("%d DaemonSet update(s) unfinished: %s",
 			len(unfinished), strings.Join(unfinished, "; ")))
+	}
+	if len(unreadable) > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d DaemonSet update(s) not checked: %s",
+			len(unreadable), strings.Join(unreadable, "; ")))
 	}
 	if len(warnings) > 0 {
 		return Warn(strings.Join(warnings, "; "))
