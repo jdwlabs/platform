@@ -60,7 +60,6 @@ spec:
             tenant deployment repo has that shape today, so the two appsets
             differ on purpose.
             */}}
-            - .spec.template.metadata.annotations
             - .spec.volumeClaimTemplates[]?.apiVersion
             - .spec.volumeClaimTemplates[]?.kind
             - .spec.volumeClaimTemplates[]?.spec.volumeMode

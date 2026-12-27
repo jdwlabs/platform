@@ -27,7 +27,6 @@ spec:
             - .spec.persistentVolumeClaimRetentionPolicy
             - .spec.podManagementPolicy
             - .spec.updateStrategy
-            - .spec.template.metadata.annotations
             - .spec.volumeClaimTemplates[]?.apiVersion
             - .spec.volumeClaimTemplates[]?.kind
             - .spec.volumeClaimTemplates[]?.spec.volumeMode
