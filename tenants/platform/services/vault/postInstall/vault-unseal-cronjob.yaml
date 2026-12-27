@@ -57,11 +57,12 @@ spec:
           # and an OOM kill would leave the whole platform without secrets.
           containers:
             - name: vault-unseal-0
-              # The official image, matching the chart's app version, replaces a
-              # third-party unseal image that was unmaintained, published no
-              # semver tags, and shipped a Vault 0.6.4 base. Digest is the
-              # multi-arch index, so the pull stays deterministic. This tag must
-              # be bumped together with the chart's appVersion.
+              # The official image replaces a third-party unseal image that was
+              # unmaintained, published no semver tags, and shipped a Vault 0.6.4
+              # base. Digest is the multi-arch index, so the pull stays
+              # deterministic. This tag moves together with the server and agent
+              # tags pinned in the chart values, not with the chart's appVersion,
+              # and may trail them by a patch release until the next such move.
               image: hashicorp/vault:2.0.3@sha256:a296a888b118615dc01d5f1a6846e6d4a7277946caaed5b447008fff5fe06b54
               command: ["/bin/sh", "-ec"]
               # `vault status` exit codes: 0 unsealed, 2 sealed, 1 unreachable.
