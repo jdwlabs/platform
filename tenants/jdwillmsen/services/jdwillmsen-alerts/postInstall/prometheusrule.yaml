@@ -435,14 +435,32 @@ spec:
         # elapsed the server is back. The restart counter is the only evidence
         # that outlives the recovery.
         #
-        # Note this also fires on a deliberate restart, because the version
-        # check now upgrades the server by stopping it and letting the kubelet
-        # bring the container back. That is not a false positive worth
-        # engineering away -- an unplanned Bedrock version change is worth
-        # seeing -- but it is why this is a warning rather than critical, and
-        # why the description says how to tell the two apart.
+        # The scheduled job can restart the container twice, and can succeed
+        # without restarting it at all, so a restart is planned only when the
+        # container started while such a job ran. A version-check upgrade still
+        # fires on purpose. Hidden: a crash while the job runs, or in the 30m
+        # before it restarts the server, when this alert is still pending.
+        # 4200s outlives the 1h window; 6600s adds the job's 2400s deadline.
         - alert: JdwillmsenMinecraftServerRestarted
-          expr: increase(kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd", container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock"}[1h]) > 0
+          expr: |
+            increase(kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd", container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock"}[1h]) > 0
+            unless on (namespace, pod) (
+              kube_pod_container_state_started{namespace="jdwillmsen-prd", container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock"}
+              <= on (namespace) group_left ()
+              max by (namespace) (
+                kube_job_status_completion_time{namespace="jdwillmsen-prd"} > time() - 4200
+                and on (namespace, job_name) kube_job_status_succeeded{namespace="jdwillmsen-prd"} > 0
+                and on (namespace, job_name) kube_job_owner{namespace="jdwillmsen-prd", owner_kind="CronJob", owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"} == 1
+              )
+              and on (namespace, pod)
+              kube_pod_container_state_started{namespace="jdwillmsen-prd", container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock"}
+              >= on (namespace) group_left ()
+              max by (namespace) (
+                kube_job_status_start_time{namespace="jdwillmsen-prd"} > time() - 6600
+                and on (namespace, job_name) kube_job_status_succeeded{namespace="jdwillmsen-prd"} > 0
+                and on (namespace, job_name) kube_job_owner{namespace="jdwillmsen-prd", owner_kind="CronJob", owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"} == 1
+              )
+            )
           for: 30m
           labels:
             severity: warning
@@ -451,9 +469,9 @@ spec:
           annotations:
             summary: "Minecraft server container restarted in the last hour"
             description: >-
-              The Bedrock container restarted, which disconnects everyone for roughly thirty seconds. If the
-              version-check CronJob logged a "restarted" event in that window this was a deliberate version upgrade
-              and no action is needed. Otherwise it crashed: the previous container's logs hold the dump, and the
+              The Bedrock container restarted, which disconnects everyone for roughly thirty seconds. A restart during
+              a successful scheduled-restart job is ignored. If the version-check CronJob logged a "restarted" event
+              this was a deliberate version upgrade. Otherwise, check the previous container's logs for the dump; the
               known defect is an upstream crash on player connect that recovers on its own.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
