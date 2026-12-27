@@ -305,7 +305,7 @@ services:
   - name: kube-prometheus-stack
     chart: kube-prometheus-stack
     repo: https://prometheus-community.github.io/helm-charts
-    revision: "96.9.5"
+    revision: "96.11.0"
     namespace: monitoring
     postInstall: true
     syncWave: 2
