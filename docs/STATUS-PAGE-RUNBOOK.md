@@ -15,6 +15,9 @@ secrets, player names, or admin details on the public page.
 | SEV 3 (minor) | Limited impact, degraded behavior, or a single non-core feature is affected. | Post when useful; update at least once a day while active. |
 | Maintenance | Planned, bounded interruption with known affected services and timing. | Announce before the window; update if it runs beyond expectation, and at completion. |
 
+FWB being down with no sign of lost world data is **SEV 2**, so it is updated at
+least every 4 hours. If world data may be lost or damaged, it is SEV 1.
+
 Cadence is the maximum gap between updates while an incident remains active. It
 is set to what one person can keep up overnight, because a missed promise reads
 worse than a slower one. If there is no change, say that investigation
@@ -107,9 +110,8 @@ exists.
 - **Resolve when:** a join succeeds from outside and world data reads good.
   "The problem with the FWB server is fixed. It affected joining from 16:40 to
   17:20 UTC. No data loss was found."
-- **Found:** the levels don't say whether FWB alone counts as a core service. This
-  run assumes it does not, unless world data is at risk. See
-  [Still open](#still-open).
+- **Found:** the levels didn't say whether FWB alone counts as a core service. The
+  owner decided it is SEV 2, unless world data is at risk.
 
 ### World loss
 
@@ -166,6 +168,3 @@ is approved, and it includes a running cost, a DNS change and public exposure.
 - How the owner reaches the editing side, and the publishing tool.
 - The outside check that watches the status host.
 - The fallback channel when the page is down.
-
-One question came out of the dry runs: is FWB being down, with no sign of data
-loss, SEV 1 or SEV 2? The runs assume SEV 2.
