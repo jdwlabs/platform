@@ -284,7 +284,7 @@ services:
   - name: grafana
     chart: grafana
     repo: https://grafana-community.github.io/helm-charts
-    revision: 15.5.4
+    revision: 15.7.0
     namespace: monitoring
     postInstall: true
     syncWave: 2
