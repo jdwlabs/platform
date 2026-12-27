@@ -96,21 +96,22 @@ spec:
         # open long after its episode ended, which makes every subsequent
         # refire of that alert a skip forever.
         #
-        # 12h and a floor of 5 rather than the 6h above: at the observed rate
+        # 24h and a floor of 10 rather than the 6h above: at the observed rate
         # (~4.5 alerts processed a day) a short all-skips run is ordinary — one
         # flapping alert deduplicating against its own ticket produces exactly
-        # that. Half a day in which everything the relay saw was a skip, and
-        # there were several, is not.
+        # that. The window must cover a full day because the hourly drift scan
+        # repeats an unchanged finding all day and is investigated once per day;
+        # a shorter one would report that as a fault.
         - alert: AiSreRelayInvestigatingNothing
           expr: |
-            sum(increase(ai_sre_relay_repeats_skipped_total[12h])) >= 5
-            and sum(increase(ai_sre_relay_investigations_run_total[12h])) == 0
+            sum(increase(ai_sre_relay_repeats_skipped_total[24h])) >= 10
+            and sum(increase(ai_sre_relay_investigations_run_total[24h])) == 0
           for: 1h
           labels:
             severity: warning
           annotations:
             summary: "AI-SRE relay is deduplicating every alert and investigating none"
-            description: "The relay skipped {{ $value }} alerts as repeats in 12h and investigated none. It is receiving traffic, so the webhook path is healthy — an open Jira ticket is likely suppressing an alert that has since become new work. Close the stale ticket or check the dedupe state."
+            description: "The relay skipped {{ $value }} alerts as repeats in 24h and investigated none. It is receiving traffic, so the webhook path is healthy — an open Jira ticket is likely suppressing an alert that has since become new work. Close the stale ticket or check the dedupe state."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
         # A ticket that cannot be written is the alert's only durable record

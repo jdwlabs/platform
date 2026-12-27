@@ -50,57 +50,57 @@ tests:
           - labels: '{}'
             value: 1
 
-  # Six skips in the first six hours and no investigation, then silence.
+  # Twelve hourly skips and no investigation, then silence.
   - name: uninvestigated alerts fire after an hour and clear when the skips age out
     interval: 1m
     input_series:
       - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
-        values: '1+0x1600'
+        values: '1+0x2400'
       - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
-        values: '0+0x1600'
+        values: '0+0x2400'
       - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
-        values: '0+0x60 1+0x59 2+0x59 3+0x59 4+0x59 5+0x59 6+0x599'
+        values: '0+0x60 1+0x59 2+0x59 3+0x59 4+0x59 5+0x59 6+0x59 7+0x59 8+0x59 9+0x59 10+0x59 11+0x59 12+0x1500'
     promql_expr_test:
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
-        eval_time: 5h30m
+        eval_time: 9h30m
         exp_samples: []
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
-        eval_time: 7h
+        eval_time: 12h
         exp_samples:
           - labels: '{}'
             value: 1
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
-        eval_time: 13h
+        eval_time: 25h
         exp_samples:
           - labels: '{}'
             value: 1
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
-        eval_time: 16h
+        eval_time: 29h
         exp_samples: []
 
   - name: a period with no alerts at all does not fire
     interval: 1m
     input_series:
       - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
-        values: '1+0x1600'
+        values: '1+0x2400'
       - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
-        values: '0+0x1600'
+        values: '0+0x2400'
       - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
-        values: '0+0x1600'
+        values: '0+0x2400'
     promql_expr_test:
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
-        eval_time: 14h
+        eval_time: 26h
         exp_samples: []
 
   - name: one investigated alert clears it
     interval: 1m
     input_series:
       - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
-        values: '1+0x1600'
+        values: '1+0x2400'
       - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
-        values: '0+0x479 1+0x1120'
+        values: '0+0x479 1+0x1920'
       - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
-        values: '0+1x10 10+0x1590'
+        values: '0+1x11 12+0x2390'
     promql_expr_test:
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
         eval_time: 7h
@@ -117,11 +117,11 @@ tests:
     interval: 1m
     input_series:
       - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
-        values: '1+0x1600'
+        values: '1+0x2400'
       - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
-        values: '0+0x1600'
+        values: '0+0x2400'
       - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
-        values: '0+1x10 10+0x1590'
+        values: '0+1x11 12+0x2390'
     promql_expr_test:
       - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
         eval_time: 10h
@@ -130,4 +130,19 @@ tests:
             value: 1
       - expr: count(ALERTS{alertname="AiSreRelayProcessingNothing",alertstate="firing"})
         eval_time: 10h
+        exp_samples: []
+
+  # Investigated once a day, shortly after midnight, and repeated every hour.
+  - name: a drift finding that stands for days does not fire
+    interval: 1h
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x100'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0 1+0x23 2+0x23 3+0x23 4+0x23'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+1x100'
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"}[95h])
+        eval_time: 95h
         exp_samples: []
