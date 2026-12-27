@@ -45,6 +45,11 @@ spec:
       # shorter TTL would retract the alert before it had been notified.
       ttlSecondsAfterFinished: 86400
       template:
+        metadata:
+          # Job names change every run, so network policy needs a fixed label
+          # to admit this pod by.
+          labels:
+            app: holmes-drift-scan
         spec:
           restartPolicy: Never
           # The image declares no user, so runAsNonRoot needs a numeric uid to
