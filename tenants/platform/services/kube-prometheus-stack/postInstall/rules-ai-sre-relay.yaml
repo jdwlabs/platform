@@ -20,7 +20,9 @@ spec:
     # to act on them. Those that mean "the relay is alive but producing less"
     # stay warning: in those states the relay is still receiving and
     # handling alerts, so it fans this one out to Discord itself, and the
-    # critical route is unaffected either way.
+    # critical route is unaffected either way. InvestigatingNothing is the
+    # exception: it is a warning that Alertmanager sends to Discord and not to
+    # the relay, because investigating it would clear it.
     #
     # Each Handle() increments exactly one of investigations_run or
     # repeats_skipped, so their sum is "alerts the relay processed" and the two
@@ -65,11 +67,11 @@ spec:
         # count.
         #
         # Watchdog is excluded by the severity matcher, which is the same
-        # matcher the Alertmanager ai-sre route uses, minus the two alertnames
-        # the 'null' routes above it claim first — the condition therefore
+        # matcher the Alertmanager ai-sre route uses, minus the alertnames
+        # the routes above it claim first — the condition therefore
         # reads "alerts that should have reached the relay", not "any series in
-        # ALERTS". Neither of those alertnames carries critical or warning, so
-        # they need no matcher here.
+        # ALERTS". The 'null' routes' alertnames carry neither critical nor
+        # warning, so they need no matcher here.
         #
         # Note this alert satisfies its own precondition once firing; it clears
         # on the first processed alert, not on the cluster going quiet, which
@@ -78,7 +80,7 @@ spec:
           expr: |
             sum(increase(ai_sre_relay_investigations_run_total[6h])) == 0
             and sum(increase(ai_sre_relay_repeats_skipped_total[6h])) == 0
-            and on() count(ALERTS{alertstate="firing", severity=~"critical|warning", alertname!~"HardwareHostNvme(WearMetricsMissing|Failing)"}) > 0
+            and on() count(ALERTS{alertstate="firing", severity=~"critical|warning", alertname!~"HardwareHostNvme(WearMetricsMissing|Failing)|AiSreRelayInvestigatingNothing"}) > 0
           for: 30m
           labels:
             severity: critical
