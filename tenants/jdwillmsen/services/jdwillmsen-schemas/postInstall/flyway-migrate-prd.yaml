@@ -81,6 +81,11 @@ spec:
               value: public
             - name: FLYWAY_SCHEMAS
               value: public,minecraft
+            # Flyway's own lock normally sits in an open transaction, which a
+            # CREATE INDEX CONCURRENTLY migration waits for without end. A
+            # session lock guards the same thing without the transaction.
+            - name: FLYWAY_POSTGRESQL_TRANSACTIONAL_LOCK
+              value: "false"
           args:
             - "-locations=filesystem:/flyway/sql"
             - "repair"
