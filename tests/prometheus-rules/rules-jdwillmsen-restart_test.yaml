@@ -1,0 +1,234 @@
+rule_files:
+- rules/jdwillmsen-tenant-alerts.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  name: a planned job restart stays silent through and beyond the restart window
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x99
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x99
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x120 7260x98
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x117 7080x400
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x219
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x219
+  alert_rule_test:
+  - eval_time: 121m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 135m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 150m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 179m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 180m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 190m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+- interval: 1m
+  name: b planned job that restarts twice stays silent through and beyond the restart window
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x4 2x94
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x4 7500 7560x93
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x126 7620x92
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x117 7080x400
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x219
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x219
+  alert_rule_test:
+  - eval_time: 127m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 140m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 155m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 179m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 180m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+  - eval_time: 195m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts: []
+- interval: 1m
+  name: c restart after successful planned job completion fires
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x9 2x59
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x9 7800x59
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x120 7260x68
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x117 7080x400
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x189
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x189
+  alert_rule_test:
+  - eval_time: 161m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations: &id001
+        summary: Minecraft server container restarted in the last hour
+        description: The Bedrock container restarted, which disconnects everyone for roughly thirty seconds. A restart
+          during a successful scheduled-restart job is ignored. If the version-check CronJob logged a "restarted"
+          event this was a deliberate version upgrade. Otherwise, check the previous container's logs for the dump;
+          the known defect is an upstream crash on player connect that recovers on its own.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix
+- interval: 1m
+  name: d restart without a scheduled job fires
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x69
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x69
+  alert_rule_test:
+  - eval_time: 151m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations: *id001
+- interval: 1m
+  name: e failed scheduled job without completion does not suppress restart
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x69
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x69
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: '0x189'
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x189
+  alert_rule_test:
+  - eval_time: 151m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations: *id001
+- interval: 1m
+  name: f successful scheduled job that ran hours earlier does not suppress restart
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x239 1x89
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x239 14400x89
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x59 3600x269
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x57 3480x400
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x329
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x329
+  alert_rule_test:
+  - eval_time: 271m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations: *id001
+- interval: 1m
+  name: g successful different CronJob does not suppress restart
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x69
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x69
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x120 7260x68
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x117 7080x400
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x189
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="some-other-cronjob"}
+    values: 1x189
+  alert_rule_test:
+  - eval_time: 151m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations: *id001
+- interval: 1m
+  name: h crash before a scheduled job that succeeds without restarting fires
+  input_series:
+  - series: kube_pod_container_status_restarts_total{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 1x69
+  - series: kube_pod_container_state_started{namespace="jdwillmsen-prd",container="jdwillmsen-minecraft-fwb-prd-minecraft-bedrock",pod="server-0"}
+    values: 0x119 7200x69
+  - series: kube_job_status_completion_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x140 8404x68
+  - series: kube_job_status_start_time{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: _x140 8400x68
+  - series: kube_job_status_succeeded{namespace="jdwillmsen-prd",job_name="job-1"}
+    values: 1x189
+  - series: kube_job_owner{namespace="jdwillmsen-prd",job_name="job-1",owner_kind="CronJob",owner_name="jdwillmsen-minecraft-fwb-prd-scheduled-restart"}
+    values: 1x189
+  alert_rule_test:
+  - eval_time: 155m
+    alertname: JdwillmsenMinecraftServerRestarted
+    exp_alerts:
+    - exp_labels:
+        alertname: JdwillmsenMinecraftServerRestarted
+        container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
+        namespace: jdwillmsen-prd
+        pod: server-0
+        severity: warning
+        tenant: jdwillmsen
+      exp_annotations:
+        summary: Minecraft server container restarted in the last hour
+        description: The Bedrock container restarted, which disconnects everyone for roughly thirty seconds. A restart
+          during a successful scheduled-restart job is ignored. If the version-check CronJob logged a "restarted"
+          event this was a deliberate version upgrade. Otherwise, check the previous container's logs for the dump;
+          the known defect is an upstream crash on player connect that recovers on its own.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix
