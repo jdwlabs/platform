@@ -254,8 +254,8 @@ spec:
         # The check runs with `backoffLimit: 0`, so a run that cannot start,
         # errors or overruns its deadline lands Failed with no retry left. A
         # run that finds a fault still exits 0: the finding goes to its log,
-        # which its own alerts read. A refused read also exits 0, so this rule
-        # does not see a revoked grant.
+        # which its own alerts read. A read that fails exits 1, so this rule
+        # also sees a revoked grant.
         #
         # kube-state-metrics is the producer, not the check, so this costs no
         # instrumentation in the thing being watched and does not go dark with
