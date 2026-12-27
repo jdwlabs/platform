@@ -49,3 +49,85 @@ tests:
         exp_samples:
           - labels: '{}'
             value: 1
+
+  # Six skips in the first six hours and no investigation, then silence.
+  - name: uninvestigated alerts fire after an hour and clear when the skips age out
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x1600'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0+0x1600'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+0x60 1+0x59 2+0x59 3+0x59 4+0x59 5+0x59 6+0x599'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 5h30m
+        exp_samples: []
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 7h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 13h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 16h
+        exp_samples: []
+
+  - name: a period with no alerts at all does not fire
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x1600'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0+0x1600'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+0x1600'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 14h
+        exp_samples: []
+
+  - name: one investigated alert clears it
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x1600'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0+0x479 1+0x1120'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+1x10 10+0x1590'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 7h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 9h
+        exp_samples: []
+
+  # It is never delivered to the relay, so it cannot be an alert the relay
+  # failed to process.
+  - name: firing alone, it does not make the relay look dead
+    interval: 1m
+    input_series:
+      - series: 'up{job="ai-sre-relay",namespace="ai-sre",pod="relay-a"}'
+        values: '1+0x1600'
+      - series: 'ai_sre_relay_investigations_run_total{pod="relay-a"}'
+        values: '0+0x1600'
+      - series: 'ai_sre_relay_repeats_skipped_total{pod="relay-a"}'
+        values: '0+1x10 10+0x1590'
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="AiSreRelayInvestigatingNothing",alertstate="firing"})
+        eval_time: 10h
+        exp_samples:
+          - labels: '{}'
+            value: 1
+      - expr: count(ALERTS{alertname="AiSreRelayProcessingNothing",alertstate="firing"})
+        eval_time: 10h
+        exp_samples: []

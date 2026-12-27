@@ -252,11 +252,13 @@ cases:
       host: pve2
     receivers: ['ai-sre', 'discord']
 
-  - name: relay warning that implies a live relay reaches the agent only
+  # The relay investigating this one would be the investigation whose absence
+  # it reports, so it must not receive it.
+  - name: relay investigating-nothing warning reaches humans and not the relay
     labels:
       alertname: AiSreRelayInvestigatingNothing
       severity: warning
-    receivers: ['ai-sre']
+    receivers: ['discord']
 
   - name: relay Jira write warning reaches the agent only
     labels:
@@ -398,5 +400,7 @@ cases:
 repeat_intervals:
   - path: []
     interval: 4h
+  - path: ['alertname = "AiSreRelayInvestigatingNothing"']
+    interval: 24h
   - path: ['tenant = "jdwillmsen"', 'severity = "warning"']
     interval: 24h
