@@ -26,6 +26,11 @@ kind: CronJob
 metadata:
   name: holmes-drift-scan
   namespace: ai-sre
+  annotations:
+    # ArgoCD calls a CronJob Degraded until its next success, and that verdict
+    # spreads to the whole app and pages as critical. One missed low-value
+    # scan says nothing about Holmes itself; KubeJobFailed still reports it.
+    argocd.argoproj.io/ignore-healthcheck: "true"
 spec:
   schedule: "0 * * * *" # hourly
   concurrencyPolicy: Forbid
