@@ -294,6 +294,9 @@ initContainers:
       - sh
       - -ec
       - |
+        # A node reboot reruns this step in the same pod, where the emptyDir
+        # still holds the earlier read-only binary that curl cannot overwrite.
+        rm -f /talos-bin/talosctl
         curl -fsSL -o /talos-bin/talosctl \
           https://github.com/siderolabs/talos/releases/download/v1.13.4/talosctl-linux-amd64
         echo "aae1dadd238f9dfbc9790d117a114424b2d59200ee12872d0d9f89e178a69aae  /talos-bin/talosctl" | sha256sum -c -
