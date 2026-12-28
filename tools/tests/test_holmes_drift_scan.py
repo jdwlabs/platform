@@ -41,6 +41,18 @@ def scan_command() -> list:
     return cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["command"]
 
 
+def job_outcome(exit_code: int) -> str:
+    """What the Job controller does with a scan pod that ended with exit_code."""
+    if exit_code == 0:
+        return "complete"
+    job = yaml.safe_load(MANIFEST.read_text())["spec"]["jobTemplate"]["spec"]
+    for rule in job["podFailurePolicy"]["rules"]:
+        listed = exit_code in rule["onExitCodes"]["values"]
+        if listed == (rule["onExitCodes"]["operator"] == "In"):
+            return rule["action"]
+    return "retry" if job["backoffLimit"] > 0 else "FailJob"
+
+
 def run_scan(status: str, body: str, curl_exit: int = 0) -> subprocess.CompletedProcess:
     shell, flags, script = scan_command()
     with tempfile.TemporaryDirectory() as tmp:
@@ -88,6 +100,36 @@ class DriftScanExitCode(unittest.TestCase):
         self.assertIn("clean, nothing to escalate", result.stdout)
 
 
+class DriftScanRetry(unittest.TestCase):
+    def test_only_an_unreached_holmes_is_retried(self):
+        # curl: 6 name lookup, 7 connect, 28 timeout, 52 empty reply, 56 reset
+        for curl_exit, outcome in ((6, "retry"), (7, "retry"), (28, "FailJob"), (52, "FailJob"), (56, "FailJob")):
+            with self.subTest(curl_exit=curl_exit):
+                result = run_scan("000", "", curl_exit=curl_exit)
+                self.assertEqual(job_outcome(result.returncode), outcome)
+
+    def test_a_bad_answer_is_not_retried(self):
+        for status, body in (("500", "{}"), ("401", "{}"), ("200", "{}"), ("200", "not json")):
+            with self.subTest(status=status, body=body):
+                result = run_scan(status, body)
+                self.assertEqual(job_outcome(result.returncode), "FailJob")
+
+    def test_an_undelivered_finding_is_not_retried(self):
+        for relay_exit in (6, 7, 22, 28):
+            with self.subTest(relay_exit=relay_exit):
+                result = run_escalation("restarts", series("one"), relay_exit=relay_exit)[0]
+                self.assertEqual(job_outcome(result.returncode), "FailJob")
+                self.assertIn(f"curl exit {relay_exit}", result.stdout)
+
+    def test_the_policy_is_one_kubernetes_accepts(self):
+        job = yaml.safe_load(MANIFEST.read_text())["spec"]["jobTemplate"]["spec"]
+        pod = job["template"]["spec"]
+        self.assertEqual(pod["restartPolicy"], "Never")
+        containers = {c["name"] for c in pod["containers"]}
+        for rule in job["podFailurePolicy"]["rules"]:
+            self.assertIn(rule["onExitCodes"]["containerName"], containers)
+
+
 # Answers as Holmes, Prometheus and the relay, told apart by the URL.
 ESCALATION_STUB = textwrap.dedent(
     """\
@@ -114,6 +156,8 @@ ESCALATION_STUB = textwrap.dedent(
             result = [{"metric": m} for m in series]
         print(json.dumps({"status": "success", "data": {"result": result}}))
     else:
+        if os.environ["STUB_RELAY_EXIT"] != "0":
+            sys.exit(int(os.environ["STUB_RELAY_EXIT"]))
         with open(os.environ["STUB_RELAY_OUT"], "w") as out:
             out.write(value("-d"))
     """
@@ -124,12 +168,14 @@ def series(*pods: str) -> list:
     return [{"namespace": "apps", "pod": pod, "container": "main"} for pod in pods]
 
 
-def escalate(
+def run_escalation(
     wording: str,
     restarting: list,
     listing_down: bool = False,
     day: str = "20260102",
-) -> dict:
+    relay_exit: int = 0,
+) -> tuple:
+    """Return the finished scan and the alert the relay received, if any."""
     shell, flags, script = scan_command()
     with tempfile.TemporaryDirectory() as tmp:
         stub = Path(tmp) / "curl"
@@ -144,6 +190,7 @@ def escalate(
             "STUB_ANALYSIS": f"VERDICT: ISSUE: restart-spike: {wording}",
             "STUB_RESTARTING": json.dumps(restarting),
             "STUB_RELAY_OUT": str(sent),
+            "STUB_RELAY_EXIT": str(relay_exit),
             "RELAY_WEBHOOK_TOKEN": "unused",
         }
         if listing_down:
@@ -155,9 +202,15 @@ def escalate(
             text=True,
             timeout=30,
         )
-        if result.returncode != 0:
-            raise AssertionError(result.stdout + result.stderr)
-        return json.loads(sent.read_text())["alerts"][0]
+        alert = json.loads(sent.read_text())["alerts"][0] if sent.exists() else None
+        return result, alert
+
+
+def escalate(*args, **kwargs) -> dict:
+    result, alert = run_escalation(*args, **kwargs)
+    if result.returncode != 0:
+        raise AssertionError(result.stdout + result.stderr)
+    return alert
 
 
 class DriftScanIdentity(unittest.TestCase):
