@@ -36,12 +36,20 @@ spec:
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      # A whole-Job retry re-runs the multi-minute investigation to redo a
-      # one-second POST, and the only non-transient escalation failures (auth,
-      # schema) fail identically on every attempt. Transient relay hiccups are
-      # retried inside the container by curl instead, and the hourly schedule
-      # is itself the retry for anything else.
-      backoffLimit: 0
+      # Only a scan that never reached Holmes is retried: curl exits 6 when the
+      # name does not resolve and 7 when the connection fails, both before any
+      # investigation starts, so a fresh pod repeats no work. Every other
+      # failure (timeout, error status, unusable answer, undelivered finding)
+      # comes after minutes of model time and waits for the next hourly run.
+      # The rule lists what may retry, so a new exit code fails the Job.
+      backoffLimit: 2
+      podFailurePolicy:
+        rules:
+          - action: FailJob
+            onExitCodes:
+              containerName: scan
+              operator: NotIn
+              values: [6, 7]
       # failedJobsHistoryLimit only prunes an old failed Job when a *new*
       # failure pushes the count over the limit, so one failure followed by
       # nothing but successes lingers forever and keeps kube_job_failed
@@ -268,7 +276,9 @@ spec:
                   # --retry only covers transient classes (connection refused,
                   # timeout, 5xx/429), so a rejected bearer or a bad payload
                   # still fails on the first attempt instead of being retried
-                  # into the same answer three times.
+                  # into the same answer three times. A failure here exits 1, not
+                  # with curl's own code: the Job retries 6 and 7 as "never
+                  # reached Holmes", which would repeat the whole investigation.
                   curl -sf -m 30 --retry 3 --retry-delay 5 --retry-connrefused \
                     http://ai-sre-relay:8080/webhook \
                     -H 'Content-Type: application/json' \
@@ -282,7 +292,10 @@ spec:
                         labels: {alertname: "ClusterDriftDetected", namespace: "ai-sre", severity: "warning"},
                         annotations: {summary: $summary, description: $desc}
                       }]
-                    }')"
+                    }')" || {
+                      echo "drift-scan: could not deliver the finding to the relay (curl exit $?)"
+                      exit 1
+                    }
           volumes:
             - name: tmp
               emptyDir: {}
