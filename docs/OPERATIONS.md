@@ -1202,8 +1202,10 @@ provider answers with HTTP 410 or 404. Each dead model should raise one notice:
 | Every model dead | `PrimaryModelGone`; `ModelRetired` for some of the models | `PrimaryModelGone` |
 
 The first two notices read LiteLLM's own error lines and match NVIDIA NIM's
-wording only. Since 1.108 LiteLLM writes no such line for a dead fallback while
-a later one answers, so test the fallbacks by hand after a provider drops models. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
+wording only. LiteLLM 1.108 no longer writes the words that
+`LiteLLMModelNotFound` looks for, so that notice cannot fire. It also writes
+nothing about a dead fallback while a later one answers: test the fallbacks by
+hand after a provider drops models. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
 the gateway's callback (`custom-callbacks-configmap.yaml`) prints for a
 request's first failed attempt, the only trace of a dead primary:
 
@@ -1222,8 +1224,9 @@ only 404 and 410. The other lines a reader may meet:
   is a 404 or 410, `LiteLLMPrimaryModelGone` names a primary that is not gone.
 - An error after a streamed reply has started can print `status=none` under a
   fallback's name. It is not reported.
-- A request refused before routing prints `status=none` or `status=400` under
-  the route it asked for. It is not reported.
+- A request with a bad key, for a route its key may not use, or with a prompt
+  over the limit prints `status=none` or `status=400` under the route it asked
+  for. It is not reported. A request for an unknown model prints nothing.
 
 A model retired under two routes can be reported once for
 each.

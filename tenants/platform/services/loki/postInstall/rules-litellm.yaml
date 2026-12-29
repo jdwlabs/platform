@@ -2,8 +2,9 @@
 # has dropped a model. LiteLLM itself logs nothing about a dead primary that a
 # fallback rescues; the gateway's own callback prints a line for that
 # (../../litellm/postInstall/custom-callbacks-configmap.yaml). LiteLLM does log a
-# request that failed on every model. Each dead model should
-# raise one notice, so the callback's notice stands down wherever LiteLLM's own
+# request that failed on every model, but since 1.108 without the route names
+# that LiteLLMModelNotFound reads, so that notice cannot fire. Each dead model
+# should raise one notice, so the callback's notice stands down wherever LiteLLM's own
 # lines already name the route. Info, because that goes straight to Discord. A
 # warning would go to the AI-SRE relay, which depends on these same models.
 apiVersion: v1
