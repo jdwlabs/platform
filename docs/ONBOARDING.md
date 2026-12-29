@@ -55,7 +55,7 @@ If the tenant manages application deployments in a separate Git repository:
 1. Create the repo (e.g. `github.com/<org>/deployments`)
 2. Set `deploymentRepo.url` and `deploymentRepo.revision` in `tenant.yaml`
 3. Create per-environment config files following the structure in
-   [ARCHITECTURE.md](ARCHITECTURE.md#services-deployment)
+   [ARCHITECTURE.md](ARCHITECTURE.md#deployments-applicationset)
 
 ### Step 6: Seed Vault secrets
 

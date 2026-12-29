@@ -129,6 +129,9 @@ All heal subcommands are idempotent and emit `--json` events when that flag is s
 
 ## 9. Dependency chain reference
 
+The diagram shows what depends on what. The wave numbers are those assigned in
+the manifests, not a sequence Argo CD enforces between Applications.
+
 ```
 Kubernetes cluster ready
   |
@@ -152,9 +155,13 @@ Kubernetes cluster ready
             +-- Wave 3:  CNPG operator, Barman Cloud plugin, ARC controller (dormant)
             +-- Wave 4:  PostgreSQL clusters, db-ui, litellm-db, litellm-redis
             +-- Wave 5:  postgres-backup, litellm, holmes,
-                          Tenant ARC runner sets (dormant), Atlas schema migrations
+                          Tenant ARC runner sets (dormant), Flyway schema migrations
             +-- Wave 6:  ai-sre-relay (alert webhook -> holmes/litellm)
 ```
 
-Per-service wave assignments are authoritative in `tenants/<name>/tenant.yaml`
-(`syncWave` field).
+Per-service wave numbers are declared in `tenants/<name>/tenant.yaml`
+(`syncWave` field). A sync wave orders resources inside one Application only; it
+does not make one Application wait for another. When a dependency is not there
+yet, Argo CD retries the failed sync a few times, then waits for a new revision
+or a manual sync. An Application that synced but is unhealthy recovers by itself
+once the dependency appears.
