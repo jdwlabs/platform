@@ -8,7 +8,7 @@ A tenant is a GitHub organization (or individual developer account) that:
 2. Has dedicated ARC runner sets registered to their GitHub org (dormant — CI runs on GitHub-hosted runners; see OPERATIONS.md "Self-hosted CI runners (ARC)")
 3. Has their own database schemas within shared CNPG clusters
 4. Has scoped secrets in Vault under a per-tenant path prefix
-5. Has an ArgoCD AppProject restricting deployments to their own namespaces
+5. Has ArgoCD AppProjects restricting what deploys on its behalf
 
 ## Current Tenants
 
@@ -47,7 +47,8 @@ rather than keeping its own copy. Nothing renders it yet:
 Each tenant receives:
 
 - **Namespaces** with `platform.jdwlabs.io/tenant` labels
-- **ArgoCD AppProject** scoped to their namespaces (no cluster-scoped resources)
+- **ArgoCD AppProjects**, one per ApplicationSet, each with only what that set deploys (no
+  cluster-scoped resources; see [ARCHITECTURE.md](ARCHITECTURE.md#extrasourcerepos-and-multi-source-apps))
 - **Vault path prefix** for secret isolation
 - **ARC runner sets** registered to their GitHub org (dormant by default)
 - **Database schemas** migrated by Flyway in shared CNPG clusters
@@ -78,7 +79,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#deployments-applicationset) for the deploy
 ## Isolation Boundaries
 
 - **Namespace**: Per-tenant namespaces prevent resource collisions
-- **ArgoCD AppProject**: Tenant apps can only deploy to their own namespaces
+- **ArgoCD AppProject**: a tenant's deployments repo can only deploy to its own workload namespaces
 - **NetworkPolicy**: The policy engine is live and **enforcing on 4 of the 5 tenant workload namespaces**; `jdwillmsen-prd` does not enforce yet (see [ADR 0032](adr/0032-jdwillmsen-prd-flow-inventory-and-staged-enforcement.md)). As of 2026-08-21 `jdwlabs-non`, `jdwlabs-prd`, `dotablaze-tech-non`, `dotablaze-tech-prd` each had `enforce: true`, no `allow-all-ingress`/`allow-all-egress` pair, and 100% `CiliumEndpoint` coverage (`platformctl cluster netpol coverage`). Chained Cilium is installed (see [ADR 0012](adr/0012-networkpolicy-enforcement-via-chained-cilium.md), [ADR 0013](adr/0013-chained-cilium-rollout-sizing-and-proof.md) and [ADR 0017](adr/0017-chained-cilium-rollout-corrections.md), which corrects 0013's rollout sequence and is the one to follow), and audit mode is off: `policy-audit-mode: false` in `cilium-config`.
   - **Root causes of the earlier gap, both fixed.** Two independent bugs blocked enforcement, tracked and root-caused on JDWLABS-355: (1) kubelet's probe traffic was never classified as Cilium's `host` entity under chained Flannel+Cilium networking, so `allow-kubelet-probes`' `fromEntities: [host]` rule never matched — fixed with a `fromCIDR` allow per node's actual gateway IP (PR #316). (2) the shared `database` namespace's own postgres pods were mostly unmanaged (no `CiliumEndpoint`), so cross-namespace egress to an unlucky backend got dropped even when the calling namespace's own coverage was 100% — fixed via a CNPG-safe promote+recreate sequence bringing all 6 postgres pods + `db-ui` under Cilium management. Both were caught live (two enforce attempts crashlooped and were reverted within ~90s each before the real fix landed) rather than assumed from config.
   - **Verification, not inference.** Watched via Hubble on the affected nodes through the final attempt: zero policy drops across 48+ seconds of stable pod restart counts, then a forced fresh-DB-reconnect test (`usersrole-prd` pod restart) confirmed zero denials — this is live evidence a real connection succeeded under the enforced policy, not just that `enforce: true` was set. `jdwlabs-runners`/`dotablaze-tech-runners` also carry `enforce: true` but have zero pods, so they were never the interesting case.
@@ -144,7 +145,7 @@ The App needs Contents: Read on the deployment repo, and must be installed on
 it — an App that exists but is not installed yields an installation ID that
 resolves to nothing.
 
-The AppProject's `sourceRepos` is derived from `deploymentRepo.url` by the
+The `tenant-<name>` project's `sourceRepos` is derived from `deploymentRepo.url` by the
 `tenant-envelope` chart, so no separate project change is required.
 
 ## Removing a service, namespace or tenant
@@ -177,7 +178,7 @@ files live only at `tenants/<tenant>/tenant.yaml`: Argo CD's `*` also matches
 
 Removing `tenants/<name>/` is destructive. CI only asks for a declared line; Argo
 CD asks for nothing. Once the change is on `main`, Argo CD deletes the tenant's
-`governance-<name>` Application and with it the AppProject, the
+`governance-<name>` Application and with it the AppProjects, the
 ApplicationSets and their Applications, and the tenant's namespaces with
 everything in them, PersistentVolumeClaims included.
 

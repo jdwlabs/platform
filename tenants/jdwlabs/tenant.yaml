@@ -48,13 +48,7 @@ namespaces:
 
 project:
   elevated: false
-  extraSourceRepos:
-    - https://github.com/jdwlabs/platform.git
-  clusterResourceWhitelist:
-    - group: rbac.authorization.k8s.io
-      kind: ClusterRole
-    - group: rbac.authorization.k8s.io
-      kind: ClusterRoleBinding
+  runnerNamespaces: false
 
 observability:
   tenantId: jdwlabs

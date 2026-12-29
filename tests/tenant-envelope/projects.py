@@ -9,7 +9,7 @@ import yaml
 root = pathlib.Path(sys.argv[1])
 CHART = root / "helm-charts/tenant-envelope"
 PLATFORM = "https://github.com/jdwlabs/platform.git"
-BASE_KINDS = {("", "ConfigMap"), ("batch", "Job"), ("monitoring.coreos.com", "PrometheusRule")}
+BASE_KINDS = {("", "ConfigMap"), ("", "Pod"), ("batch", "Job"), ("monitoring.coreos.com", "PrometheusRule")}
 
 failures: list[str] = []
 
@@ -63,6 +63,37 @@ def check_services_project(name: str, tenant: dict, rendered: dict) -> None:
               manifest_kinds(name, service["name"]) - allowed, set())
 
 
+def check_deployments_project(name: str, tenant: dict, rendered: dict) -> None:
+    project = rendered[("AppProject", f"tenant-{name}")]
+    extra = (tenant.get("project") or {}).get("extraSourceRepos") or []
+    check(f"{name}: deployments sources", set(project["sourceRepos"]),
+          {tenant["deploymentRepo"]["url"], *extra} if tenant["deploymentRepo"]["url"] else set(extra))
+    check(f"{name}: deployments destinations", destinations(project),
+          {n["name"] for n in tenant["namespaces"] if not n.get("arc")})
+    check(f"{name}: deployments cluster kinds", project["clusterResourceWhitelist"], [])
+
+
+def check_runner_switches() -> None:
+    """Both ways back to runners, on a tenant that has none switched on."""
+    tenant = yaml.safe_load((root / "tenants/jdwlabs/tenant.yaml").read_text(encoding="utf-8"))
+    tenant["services"].append({
+        "name": "arc-runner-set-jdwlabs",
+        "chart": "gha-runner-scale-set",
+        "repo": "ghcr.io/actions/actions-runner-controller-charts",
+        "revision": "0",
+        "namespace": "jdwlabs-runners",
+        "postInstall": True,
+    })
+    print("jdwlabs with runners: projects")
+    rendered = render(tenant)
+    check_services_project("jdwlabs", tenant, rendered)
+    check("runners: deployments destinations stay closed",
+          "jdwlabs-runners" in destinations(rendered[("AppProject", "tenant-jdwlabs")]), False)
+    tenant["project"]["runnerNamespaces"] = True
+    check("runners: deployments destinations opened",
+          "jdwlabs-runners" in destinations(render(tenant)[("AppProject", "tenant-jdwlabs")]), True)
+
+
 tenants = sorted((root / "tenants").glob("*/tenant.yaml"))
 for path in tenants:
     tenant = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -85,6 +116,9 @@ for path in tenants:
         check(f"{name}: services kinds",
               kinds(rendered[("AppProject", f"tenant-{name}-services")]["namespaceResourceWhitelist"]),
               BASE_KINDS)
+        check_deployments_project(name, tenant, rendered)
+
+check_runner_switches()
 
 if not tenants:
     failures.append("no tenants")

@@ -37,11 +37,7 @@ namespaces:
 
 project:
   elevated: false
-  clusterResourceWhitelist:
-    - group: rbac.authorization.k8s.io
-      kind: ClusterRole
-    - group: rbac.authorization.k8s.io
-      kind: ClusterRoleBinding
+  runnerNamespaces: false
 
 observability:
   tenantId: dotablaze-tech

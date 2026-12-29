@@ -1,12 +1,19 @@
+{{- /*
+Unless the tenant is elevated, this project serves only the deployments
+ApplicationSet; services have their own project.
+*/}}
+{{- $elevated := .Values.project.elevated }}
 {{- $repos := dict }}
+{{- if $elevated }}
 {{- $_ := set $repos .Values._platform.repoURL true }}
-{{- if .Values.deploymentRepo.url }}
-{{- $_ := set $repos .Values.deploymentRepo.url true }}
-{{- end }}
 {{- range .Values.services }}
 {{- if .repo }}
 {{- $_ := set $repos .repo true }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.deploymentRepo.url }}
+{{- $_ := set $repos .Values.deploymentRepo.url true }}
 {{- end }}
 {{- range .Values.project.extraSourceRepos }}
 {{- $_ := set $repos . true }}
@@ -23,20 +30,24 @@ spec:
   sourceRepos:
     {{- range $repo, $_ := $repos }}
     - {{ $repo | quote }}
+    {{- else }}
+    []
     {{- end }}
   destinations:
     {{- $dests := dict }}
     {{- range .Values.namespaces }}
+    {{- if or $elevated (not .arc) $.Values.project.runnerNamespaces }}
     {{- $_ := set $dests .name true }}
     {{- end }}
+    {{- end }}
+    {{- if $elevated }}
     {{- range .Values.services }}
     {{- $_ := set $dests .namespace true }}
     {{- end }}
-    {{- if $dests }}
+    {{- end }}
     {{- range $ns, $_ := $dests }}
     - server: https://kubernetes.default.svc
       namespace: {{ $ns | quote }}
-    {{- end }}
     {{- else }}
     []
     {{- end }}

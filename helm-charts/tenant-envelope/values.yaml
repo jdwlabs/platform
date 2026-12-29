@@ -13,6 +13,8 @@ project:
   elevated: false
   clusterResourceWhitelist: []
   extraSourceRepos: []
+  # true lets the deployments repo deploy into namespaces marked `arc: true`.
+  runnerNamespaces: false
   # Kinds a services entry needs beyond the ones below, as {group, kind}.
   extraServiceResources: []
 
@@ -22,6 +24,8 @@ _servicesProject:
   resources:
     - {group: "", kind: ConfigMap}
     - {group: batch, kind: Job}
+    # Never applied itself; without it the pods a Job starts are hidden.
+    - {group: "", kind: Pod}
     - {group: monitoring.coreos.com, kind: PrometheusRule}
   runnerResources:
     - {group: "", kind: Secret}
