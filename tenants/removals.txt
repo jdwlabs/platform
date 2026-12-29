@@ -1,0 +1,4 @@
+# Deliberate removals and moves, checked by tools/check-tenant-removal.py.
+# Argo CD deletes what a tenant.yaml entry deployed when the entry disappears or
+# moves, so add a line here in the same change. Only newly added lines count;
+# keep old ones. The accepted forms are in docs/TENANT-MODEL.md.

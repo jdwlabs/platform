@@ -2414,7 +2414,9 @@ and PR-Agent's response code.
 - **Immediately:** suspend the App's installation in the org settings.
   GitHub stops delivering; nothing in the cluster changes.
 - **Permanently:** remove the `pr-agent` service and `pr-review` namespace
-  entries from `tenants/platform/tenant.yaml` via PR, then delete the App.
+  entries from `tenants/platform/tenant.yaml` via PR, declaring both in
+  `tenants/removals.txt` ([format](TENANT-MODEL.md#removing-a-service-namespace-or-tenant)),
+  then delete the App.
 
 ### Troubleshooting
 
