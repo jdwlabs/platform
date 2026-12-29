@@ -63,8 +63,9 @@ an account kept apart from the everyday login that agents also use. It must neve
 be signed in where agents run. That separation stops an agent from approving its
 own request, not one that merges a change with an administrator's login.
 
-Closing removes the route, not a connection already open, which has no upper
-time limit. If the switch's node dies, its routes stay until a replacement pod
+Closing removes the route, not a connection already open. The gateway ends that
+one within 5 minutes of the reload (see [OPERATIONS.md](../OPERATIONS.md)). If the
+switch's node dies, its routes stay until a replacement pod
 starts and closes them on time. Anyone who can delete workflow runs could remove a
 close-all record, which after a controller restart would let the earlier request run to
 its own limit and no further. It needs GitHub and the cluster, so it is not a

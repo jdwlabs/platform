@@ -239,13 +239,32 @@ only. `dbui` is not offered. Do not use *Re-run jobs*: a re-run of an open
 request is ignored and closes its page. A re-run of a close-all counts only once
 it succeeds.
 
-**Closing does not end a connection that is already open.** A live stream, a
-websocket or a pod shell started while the page was open has no upper time
-limit after the close. To end it, delete the `platform-gateway-nginx` pods one
-at a time, waiting for each replacement to be Ready (the DaemonSet recreates
-them; see the `platform-gateway-nginx` row in §5). This also drops every other
-connection through the gateway, and all of the pods must be replaced, since any
-of them may hold it.
+**A connection already open at the close lasts at most 5 more minutes.** This
+covers live streams, websockets and pod shells. The limit comes from the
+`platform-gateway-connection-limit` SnippetsPolicy, so it applies to every site
+on `platform-gateway`: after any reload (a route change, or a backend pod being
+replaced) older connections are closed within 5 minutes, and clients must
+reconnect.
+
+To end one sooner, check that `Programmed` is `True` (below), then delete the
+`platform-gateway-nginx` pods one at a time, waiting for each replacement to be Ready (the DaemonSet recreates them; see the
+`platform-gateway-nginx` row in §5). This also drops every other connection
+through the gateway, and all of the pods must be replaced, since any of them may
+hold it.
+
+The same applies, with no time limit, to a connection that was already open
+before the policy first loaded.
+
+If route changes stop taking effect, check that the gateway accepted its last
+configuration. When it did not, `Programmed` is `False` with the nginx error, and
+the Argo CD application stays `Progressing`; nothing alerts on either. **Never
+delete a gateway pod while `Programmed` is `False`:** the running pods keep the
+last good configuration, but a new one cannot load it and never becomes Ready.
+
+```bash
+kubectl get gateway -n nginx-gateway platform-gateway \
+  -o jsonpath='{.status.conditions[?(@.type=="Programmed")]}'
+```
 
 **One-time GitHub setup** (Settings → Environments → *New environment*), needed
 before the first run. Without it GitHub creates the environment with no rules

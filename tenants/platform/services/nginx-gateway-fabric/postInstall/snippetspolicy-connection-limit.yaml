@@ -1,0 +1,21 @@
+# A reload leaves the old nginx workers serving the connections they hold, so a
+# removed route stays reachable through them until those connections end. This
+# bounds that, for every site on the public gateway. A reload only bounds
+# workers that started with the directive already loaded.
+#
+# The API server does not check the snippet. One that nginx rejects leaves the
+# running pods on their last good configuration, stops later route changes and
+# keeps any new gateway pod from becoming Ready.
+apiVersion: gateway.nginx.org/v1alpha1
+kind: SnippetsPolicy
+metadata:
+  name: platform-gateway-connection-limit
+  namespace: nginx-gateway
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: platform-gateway
+  snippets:
+    - context: main
+      value: worker_shutdown_timeout 5m;
