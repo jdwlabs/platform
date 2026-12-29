@@ -13,6 +13,23 @@ project:
   elevated: false
   clusterResourceWhitelist: []
   extraSourceRepos: []
+  # Kinds a services entry needs beyond the ones below, as {group, kind}.
+  extraServiceResources: []
+
+# What the services project may create. Runner kinds are added only while a
+# services entry deploys into a namespace marked `arc: true`.
+_servicesProject:
+  resources:
+    - {group: "", kind: ConfigMap}
+    - {group: batch, kind: Job}
+    - {group: monitoring.coreos.com, kind: PrometheusRule}
+  runnerResources:
+    - {group: "", kind: Secret}
+    - {group: "", kind: ServiceAccount}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+    - {group: external-secrets.io, kind: ExternalSecret}
+    - {group: actions.github.com, kind: AutoscalingRunnerSet}
 
 services: []
 

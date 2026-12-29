@@ -1,0 +1,50 @@
+{{- /*
+The services ApplicationSet gets its own project with only what it deploys.
+An elevated tenant has no deployments set, so its one project serves services.
+*/}}
+{{- if and .Values.services (not .Values.project.elevated) }}
+{{- $repos := dict .Values._platform.repoURL true }}
+{{- $dests := dict }}
+{{- $runners := false }}
+{{- range .Values.services }}
+{{- if .repo }}
+{{- $_ := set $repos .repo true }}
+{{- end }}
+{{- $ns := .namespace }}
+{{- $_ := set $dests $ns true }}
+{{- range $.Values.namespaces }}
+{{- if and .arc (eq .name $ns) }}
+{{- $runners = true }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $kinds := .Values._servicesProject.resources }}
+{{- if $runners }}
+{{- $kinds = concat $kinds .Values._servicesProject.runnerResources }}
+{{- end }}
+{{- $kinds = concat $kinds .Values.project.extraServiceResources }}
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-{{ .Values.name }}-services
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  description: "Tenant {{ .Values.displayName }} services — managed by governance"
+  sourceRepos:
+    {{- range $repo, $_ := $repos }}
+    - {{ $repo | quote }}
+    {{- end }}
+  destinations:
+    {{- range $ns, $_ := $dests }}
+    - server: https://kubernetes.default.svc
+      namespace: {{ $ns | quote }}
+    {{- end }}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    {{- range $kinds }}
+    - group: {{ .group | quote }}
+      kind: {{ .kind | quote }}
+    {{- end }}
+{{- end }}
