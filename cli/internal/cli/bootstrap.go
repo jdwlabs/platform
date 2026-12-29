@@ -276,8 +276,6 @@ func newBootstrapHealCmd(g *Globals) *cobra.Command {
 		certApprover         bool
 		tlsReissue           bool
 		tlsNamespace         string
-		orphanNamespaces     bool
-		tenantsDir           string
 		longhornFreshInstall bool
 		stuckSync            bool
 		stuckSyncApp         string
@@ -314,7 +312,6 @@ func newBootstrapHealCmd(g *Globals) *cobra.Command {
 			runDefaultProject := defaultProject || all
 			runCertApprover := certApprover || all
 			runTLSReissue := tlsReissue || all
-			runOrphanNamespaces := orphanNamespaces || all
 			runLonghornFreshInstall := longhornFreshInstall || all
 
 			if stuckFinalizer {
@@ -355,21 +352,6 @@ func newBootstrapHealCmd(g *Globals) *cobra.Command {
 					Message: fmt.Sprintf("deleted %d cert-manager secrets in %s", len(deleted), tlsNamespace)})
 			}
 
-			if runOrphanNamespaces {
-				allowed, err := buildAllowedNamespaces(tenantsDir)
-				if err != nil {
-					em.Emit(Event{Phase: "heal", Name: "orphan-namespaces", Status: "fail", Message: err.Error()})
-					return err
-				}
-				deleted, err := heal.DeleteOrphanNamespaces(ctx, kc, allowed)
-				if err != nil {
-					em.Emit(Event{Phase: "heal", Name: "orphan-namespaces", Status: "fail", Message: err.Error()})
-					return err
-				}
-				em.Emit(Event{Phase: "heal", Name: "orphan-namespaces", Status: "ok",
-					Message: fmt.Sprintf("deleted %d orphan namespaces", len(deleted))})
-			}
-
 			if runLonghornFreshInstall {
 				if err := heal.LonghornFreshInstall(ctx, kc, dc); err != nil {
 					em.Emit(Event{Phase: "heal", Name: "longhorn-fresh-install", Status: "fail", Message: err.Error()})
@@ -404,8 +386,6 @@ func newBootstrapHealCmd(g *Globals) *cobra.Command {
 	cmd.Flags().BoolVar(&certApprover, "cert-approver", false, "trigger hard refresh on application/kubelet-serving-cert-approver")
 	cmd.Flags().BoolVar(&tlsReissue, "tls-reissue", false, "delete cert-manager TLS secrets to trigger reissuance")
 	cmd.Flags().StringVar(&tlsNamespace, "tls-namespace", "cert-manager", "namespace to scan for cert-manager TLS secrets")
-	cmd.Flags().BoolVar(&orphanNamespaces, "orphan-namespaces", false, "delete tenant-labeled namespaces not found in any tenant.yaml")
-	cmd.Flags().StringVar(&tenantsDir, "tenants-dir", "tenants", "directory containing per-tenant subdirectories")
 	cmd.Flags().BoolVar(&longhornFreshInstall, "longhorn-fresh-install", false, "create longhorn SA + RBAC so the pre-upgrade hook can run on a fresh cluster")
 	cmd.Flags().BoolVar(&stuckSync, "stuck-sync", false, "terminate a stuck ArgoCD sync operation (e.g. Helm hook Job deleted before ArgoCD observed completion)")
 	cmd.Flags().StringVar(&stuckSyncApp, "sync-app", "", "ArgoCD application name for --stuck-sync")
@@ -555,24 +535,4 @@ func seedSummary(specs, fields []string) string {
 	default:
 		return "seeded every spec"
 	}
-}
-
-// buildAllowedNamespaces reads all tenant.yaml files under dir and returns
-// every declared namespace name as an allowed set.
-func buildAllowedNamespaces(dir string) (map[string]bool, error) {
-	matches, err := filepath.Glob(filepath.Join(dir, "*", "tenant.yaml"))
-	if err != nil {
-		return nil, fmt.Errorf("glob tenants: %w", err)
-	}
-	allowed := make(map[string]bool)
-	for _, m := range matches {
-		t, err := tenants.LoadFile(m)
-		if err != nil {
-			return nil, fmt.Errorf("load %s: %w", m, err)
-		}
-		for _, ns := range t.Namespaces {
-			allowed[ns.Name] = true
-		}
-	}
-	return allowed, nil
 }

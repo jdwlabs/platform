@@ -149,11 +149,27 @@ The AppProject's `sourceRepos` is derived from `deploymentRepo.url` by the
 
 ## Removing a tenant
 
-1. Delete the `tenants/<name>/` directory.
-2. Commit and push — ArgoCD will prune the tenant's Apps and AppProject.
-3. Run `platformctl bootstrap heal --orphan-namespaces` to clean up
-   namespaces that ArgoCD left behind (governance cascade does not delete
-   tenant ns automatically, by design — operator confirms each one).
+Removing `tenants/<name>/` is destructive, and nothing asks for confirmation.
+Once the change is on `main`, Argo CD deletes the tenant's
+`governance-<name>` Application and with it the AppProject, the
+ApplicationSets and their Applications, and the tenant's namespaces with
+everything in them, PersistentVolumeClaims included.
 
-> `platformctl tenants remove <name>` orchestrating all three steps is
-> a tracked v2 feature.
+Before you remove the folder:
+
+1. Check what runs in each of the tenant's namespaces, and what its
+   `tenant.yaml` services deploy into shared namespaces such as `database`.
+2. Take backups of anything you need.
+3. Check the reclaim policy of its volumes with `kubectl get pv`. A volume
+   with `Retain` keeps its data; one with `Delete` (the `local-path` and
+   `longhorn-static` classes) is destroyed with its claim.
+
+Then delete the directory and merge the change.
+
+A retained volume is left `Released`. Reconnecting it is manual: clear the
+PersistentVolume's `claimRef` and bind a new claim to it. Until then
+`platformctl`'s volume reclaim commands can treat it as orphaned, so preview
+them with `--dry-run` before confirming.
+
+Argo CD does not remove the tenant's Vault secrets, its data in the shared
+database clusters or its deployment repo.
