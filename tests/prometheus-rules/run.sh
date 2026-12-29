@@ -7,8 +7,8 @@
 # PromQL is the boundary. Loki ruler rules are LogQL shipped in a ConfigMap for
 # the ruler sidecar, so promtool cannot parse them and this gate never sees
 # them — "every alert rule" above means every rule promtool can read, not every
-# rule in the cluster. LogQL needs a real Loki; tests/loki-rules covers the
-# LiteLLM and Vault rules only.
+# rule in the cluster. LogQL needs a real Loki; tests/loki-rules covers
+# some of those rules.
 set -euo pipefail
 
 if ! command -v promtool >/dev/null 2>&1; then
