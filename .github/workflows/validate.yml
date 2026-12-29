@@ -136,6 +136,36 @@ jobs:
       - name: Check and unit-test PrometheusRules
         run: tests/prometheus-rules/run.sh
 
+  # A probe module is only interpreted when it runs, so a body pattern that
+  # matches nothing, or a status list that admits an error page, passes every
+  # check that stops at the YAML.
+  blackbox-probes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install dependencies
+        run: pip install -r tools/requirements.txt
+      - name: Install blackbox_exporter
+        env:
+          # The version the pinned chart deploys, so a module is judged by the
+          # exporter that will run it. Digest for the reason promtool has one.
+          BLACKBOX_VERSION: "0.30.0"
+          BLACKBOX_SHA256: "91a606bba48670aa51ec451180758c9ceaf64beacfc4fc7b717b74a25338845c"
+        run: |
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/prometheus/blackbox_exporter/releases/download/v${BLACKBOX_VERSION}/blackbox_exporter-${BLACKBOX_VERSION}.linux-amd64.tar.gz" \
+            blackbox.tar.gz
+          echo "${BLACKBOX_SHA256}  blackbox.tar.gz" | sha256sum -c -
+          tar -xzf blackbox.tar.gz --wildcards '*/blackbox_exporter' --strip-components=1
+          sudo mv blackbox_exporter /usr/local/bin/
+      - name: Probe each public module against passing and failing answers
+        run: python3 tests/blackbox-probes/run.py
+
   # promtool cannot parse LogQL, and a ruler rule that matches nothing fails by
   # staying silent, so these are evaluated in a real Loki against captured lines.
   loki-rules:
