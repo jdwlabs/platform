@@ -32,9 +32,12 @@ hypervisor overhead plus VMs that are not Kubernetes nodes.
 - NAS power is split across NAS-backed claims by requested bytes. Anything else
   the NAS serves, such as VM disks, is therefore charged to those claims.
 
-Nothing measures wall power, so absolute figures are about ±50%. GPU load is not
-modelled and would add several hundred watts while busy. Shares are far more
-reliable than the dollar figures.
+Nothing measures wall power. The watts per host are estimates, scaled so that a
+normal week adds up to the one reading there is: 375 W for the rack on
+2026-11-06. About 34 W of that is the switch and the UPS, which the totals leave
+out. Which devices that reading covers was never confirmed. Expect ±25% on the
+total and ±50% on one host. GPU load is not modelled and would add several
+hundred watts while busy. Shares are far more reliable than the dollar figures.
 
 If a host's exporter is down, that host's power is missing, idle draw included,
 and the totals drop without a warning until it reports again.
@@ -43,10 +46,16 @@ and the totals drop without a warning until it reports again.
 
 Everything that is not measured is in
 [rules-cost-config.yaml](../../tenants/platform/services/kube-prometheus-stack/postInstall/rules-cost-config.yaml):
-the electricity rate (**a placeholder**), the CPU weight, idle and maximum watts
+the electricity rate, the CPU weight, idle and maximum watts
 per host, the NAS draw, and which host each node VM runs on. Update the node
 mapping when a node is added or moved; an unmapped node's power lands in
 `(outside cluster)`.
+
+The rate is $0.1864 per kWh, the US average residential price for October 2026
+(EIA Electric Power Monthly, Table 5.6.A, preliminary). To use your own, divide
+the bill total without its fixed charges by the kWh billed. The dashboard's
+month-to-date figures apply the current rate to the whole month; the
+`*_cost_usd_per_hour` series keep the rate that applied when they were recorded.
 
 ## Month-to-date
 

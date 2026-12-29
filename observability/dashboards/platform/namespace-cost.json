@@ -13,7 +13,7 @@
       "title": "How to read this",
       "options": {
         "mode": "markdown",
-        "content": "**Every watt and dollar here is an estimate, not a bill.** No host power is measured. Each physical host is modelled as idle watts plus CPU use times (max − idle), with guessed figures: treat the absolute numbers as **±50%**. Load on the GPU is not counted. The electricity rate is a **PLACEHOLDER** until a real tariff is set.\n\nIdle power is shared out **in proportion to usage**. `(system)` is node time and memory used outside containers; `(outside cluster)` is hypervisor overhead and VMs that are not Kubernetes nodes. All rows add up to the total. NAS power is split across NAS-backed volume requests only."
+        "content": "**Every watt and dollar here is an estimate, not a bill.** No host power is measured. Each physical host is modelled as idle watts plus CPU use times (max − idle), with figures scaled to a single rack reading: treat the total as **±25%** and one host as **±50%**. Load on the GPU, the switch and the UPS are not counted. The electricity rate is the **US average**, not the tariff on the bill, and applies to the whole period shown.\n\nIdle power is shared out **in proportion to usage**. `(system)` is node time and memory used outside containers; `(outside cluster)` is hypervisor overhead and VMs that are not Kubernetes nodes. All rows add up to the total. NAS power is split across NAS-backed volume requests only."
       },
       "id": 1,
       "gridPos": {
@@ -76,8 +76,8 @@
     },
     {
       "type": "stat",
-      "title": "Electricity rate (PLACEHOLDER)",
-      "description": "Set in the cost config rules. At 1.00 the cost equals kWh.",
+      "title": "Electricity rate (US average)",
+      "description": "Per kWh. Set in the cost config rules.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -85,7 +85,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
-          "decimals": 2,
+          "decimals": 4,
           "color": {
             "mode": "fixed",
             "fixedColor": "blue"
@@ -128,7 +128,7 @@
     {
       "type": "stat",
       "title": "Estimated cost per 30 days",
-      "description": "Current draw held for 30 days, at the placeholder rate.",
+      "description": "Current draw held for 30 days, at the rate shown.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -179,7 +179,7 @@
     {
       "type": "stat",
       "title": "Month-to-date (estimate)",
-      "description": "Average estimated hourly cost over the samples held this month, times hours elapsed. Not a sum of the whole month: Prometheus keeps about 15 days, and nothing exists before these rules were deployed. The days of data behind it are shown alongside.",
+      "description": "Average estimated draw at the current rate over the samples held this month, times hours elapsed. Not a sum of the whole month: Prometheus keeps about 15 days, and nothing exists before these rules were deployed. The days of data behind it are shown alongside.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -213,7 +213,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "avg_over_time(cluster:estimated_cost_usd_per_hour:sum[$__range:5m]) * $__range_s / 3600",
+          "expr": "avg_over_time(cluster:estimated_power_watts:sum[$__range:5m]) / 1000 * scalar(homelab:electricity_price_usd_per_kwh) * $__range_s / 3600",
           "refId": "A",
           "instant": true,
           "range": false
@@ -265,7 +265,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "count_over_time(cluster:estimated_cost_usd_per_hour:sum[$__range:5m]) * 300 / 86400",
+          "expr": "count_over_time(cluster:estimated_power_watts:sum[$__range:5m]) * 300 / 86400",
           "refId": "A",
           "instant": true,
           "range": false
@@ -288,7 +288,7 @@
         "uid": "${datasource}"
       },
       "timeFrom": "now/M",
-      "description": "Cost columns are estimates at a placeholder rate, extrapolated from the samples held this month. Shares are current values.",
+      "description": "Cost columns are estimates at the rate shown, extrapolated from the samples held this month. Shares are current values.",
       "targets": [
         {
           "datasource": {
@@ -296,7 +296,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (namespace, tenant) (sum_over_time(namespace:estimated_cost_usd_per_hour[$__range:5m])) / scalar(count_over_time(cluster:estimated_cost_usd_per_hour:sum[$__range:5m])) * $__range_s / 3600",
+          "expr": "sum by (namespace, tenant) (sum_over_time(namespace:estimated_power_watts[$__range:5m])) / scalar(count_over_time(cluster:estimated_power_watts:sum[$__range:5m])) / 1000 * scalar(homelab:electricity_price_usd_per_kwh) * $__range_s / 3600",
           "refId": "A",
           "instant": true,
           "range": false,
