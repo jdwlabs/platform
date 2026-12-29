@@ -19,7 +19,7 @@ spec:
       annotations:
         argocd.argoproj.io/sync-wave: '{{ "{{" }} .syncWave | toString {{ "}}" }}'
     spec:
-      project: tenant-{{ .Values.name }}
+      project: tenant-{{ .Values.name }}{{ if not .Values.project.elevated }}-services{{ end }}
       ignoreDifferences:
         - group: apps
           kind: StatefulSet

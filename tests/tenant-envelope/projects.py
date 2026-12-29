@@ -72,6 +72,14 @@ for path in tenants:
     split = bool(tenant.get("services")) and not elevated
     print(f"{name}: projects")
     check(f"{name}: services project rendered", ("AppProject", f"tenant-{name}-services") in rendered, split)
+    if tenant.get("services"):
+        check(f"{name}: services set project",
+              rendered[("ApplicationSet", f"{name}-services")]["template"]["spec"]["project"],
+              f"tenant-{name}-services" if split else f"tenant-{name}")
+    if tenant.get("deploymentRepo", {}).get("url"):
+        check(f"{name}: deployments set project",
+              rendered[("ApplicationSet", f"{name}-deployments")]["template"]["spec"]["project"],
+              f"tenant-{name}")
     if split:
         check_services_project(name, tenant, rendered)
         check(f"{name}: services kinds",
