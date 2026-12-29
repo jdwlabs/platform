@@ -114,6 +114,10 @@ class Changes(RepoCase):
         for changed in (service("a", namespace="other"), service("a", chart="d")):
             self.assert_fails({ONE: tenant(services=(changed, service("b")))}, "move service/one/a: <reason>")
 
+    def test_yaml_that_crashes_the_parser(self):
+        for text in ("name: !!bool maybe\n", "name: !!timestamp foo\n"):
+            self.assert_fails({ONE: text}, "tenants/one/tenant.yaml: not valid YAML")
+
     def test_deployment_repo(self):
         self.assert_fails({ONE: tenant(repo="")}, "remove deploymentRepo/one: <reason>")
         self.assert_fails({ONE: tenant(repo="https://x/other.git")}, "move deploymentRepo/one: <reason>")
