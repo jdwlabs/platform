@@ -303,3 +303,5 @@ print(f"tenant envelope: {len(rendered)} tenant(s), {len(cases)} flow(s), {len(f
 if failures:
     sys.exit(1)
 PY
+
+python3 "$REPO_ROOT/tests/tenant-envelope/projects.py" "$REPO_ROOT"
