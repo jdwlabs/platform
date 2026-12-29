@@ -50,7 +50,7 @@ Each tenant receives:
 - **ArgoCD AppProject** scoped to their namespaces (no cluster-scoped resources)
 - **Vault path prefix** for secret isolation
 - **ARC runner sets** registered to their GitHub org (dormant by default)
-- **Database schemas** managed by Atlas operator in shared CNPG clusters
+- **Database schemas** migrated by Flyway in shared CNPG clusters
 - **NetworkPolicies** (default-deny + DNS + ingress controller). A workload's own flows are admitted per
   namespace from `tenant.yaml` (`extraNetworkPolicies`, `extraCiliumNetworkPolicies`), because the tenant
   AppProject denies both kinds to the tenant's own repositories
@@ -79,11 +79,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#deployments-applicationset) for the deploy
 
 - **Namespace**: Per-tenant namespaces prevent resource collisions
 - **ArgoCD AppProject**: Tenant apps can only deploy to their own namespaces
-- **NetworkPolicy**: The policy engine is live and **enforcing on all 4 tenant namespaces** as of 2026-08-21 — `jdwlabs-non`, `jdwlabs-prd`, `dotablaze-tech-non`, `dotablaze-tech-prd` each have `enforce: true`, no `allow-all-ingress`/`allow-all-egress` pair, and 100% `CiliumEndpoint` coverage (`platformctl cluster netpol coverage`). Chained Cilium is installed (see [ADR 0012](adr/0012-networkpolicy-enforcement-via-chained-cilium.md), [ADR 0013](adr/0013-chained-cilium-rollout-sizing-and-proof.md) and [ADR 0017](adr/0017-chained-cilium-rollout-corrections.md), which corrects 0013's rollout sequence and is the one to follow), and audit mode is off: `policy-audit-mode: false` in `cilium-config`.
+- **NetworkPolicy**: The policy engine is live and **enforcing on 4 of the 5 tenant workload namespaces**; `jdwillmsen-prd` does not enforce yet (see [ADR 0032](adr/0032-jdwillmsen-prd-flow-inventory-and-staged-enforcement.md)). As of 2026-08-21 `jdwlabs-non`, `jdwlabs-prd`, `dotablaze-tech-non`, `dotablaze-tech-prd` each had `enforce: true`, no `allow-all-ingress`/`allow-all-egress` pair, and 100% `CiliumEndpoint` coverage (`platformctl cluster netpol coverage`). Chained Cilium is installed (see [ADR 0012](adr/0012-networkpolicy-enforcement-via-chained-cilium.md), [ADR 0013](adr/0013-chained-cilium-rollout-sizing-and-proof.md) and [ADR 0017](adr/0017-chained-cilium-rollout-corrections.md), which corrects 0013's rollout sequence and is the one to follow), and audit mode is off: `policy-audit-mode: false` in `cilium-config`.
   - **Root causes of the earlier gap, both fixed.** Two independent bugs blocked enforcement, tracked and root-caused on JDWLABS-355: (1) kubelet's probe traffic was never classified as Cilium's `host` entity under chained Flannel+Cilium networking, so `allow-kubelet-probes`' `fromEntities: [host]` rule never matched — fixed with a `fromCIDR` allow per node's actual gateway IP (PR #316). (2) the shared `database` namespace's own postgres pods were mostly unmanaged (no `CiliumEndpoint`), so cross-namespace egress to an unlucky backend got dropped even when the calling namespace's own coverage was 100% — fixed via a CNPG-safe promote+recreate sequence bringing all 6 postgres pods + `db-ui` under Cilium management. Both were caught live (two enforce attempts crashlooped and were reverted within ~90s each before the real fix landed) rather than assumed from config.
   - **Verification, not inference.** Watched via Hubble on the affected nodes through the final attempt: zero policy drops across 48+ seconds of stable pod restart counts, then a forced fresh-DB-reconnect test (`usersrole-prd` pod restart) confirmed zero denials — this is live evidence a real connection succeeded under the enforced policy, not just that `enforce: true` was set. `jdwlabs-runners`/`dotablaze-tech-runners` also carry `enforce: true` but have zero pods, so they were never the interesting case.
 
-  **So every tenant-namespace pod is now genuinely subject to a restrictive NetworkPolicy**, verified live rather than assumed from the `enforce: true` flag alone. Full evidence trail: JDWLABS-355 comments, PRs #314 (reverted #315), #316, #317, #318 (reverted #319), #320.
+  **So every pod in those four namespaces is subject to a restrictive NetworkPolicy**, verified live rather than assumed from the `enforce: true` flag alone. Full evidence trail: JDWLABS-355 comments, PRs #314 (reverted #315), #316, #317, #318 (reverted #319), #320.
 - **ResourceQuota**: Prevents resource exhaustion by any single tenant
 - **Vault**: Tenant secrets are under separate KV path prefixes
 
@@ -167,9 +167,11 @@ Before you remove the folder:
 Then delete the directory and merge the change.
 
 A retained volume is left `Released`. Reconnecting it is manual: clear the
-PersistentVolume's `claimRef` and bind a new claim to it. Until then
+PersistentVolume's `claimRef` and bind a new claim that names it straight away,
+before another pending claim can take it. Until then
 `platformctl`'s volume reclaim commands can treat it as orphaned, so preview
 them with `--dry-run` before confirming.
 
 Argo CD does not remove the tenant's Vault secrets, its data in the shared
-database clusters or its deployment repo.
+database clusters, its Grafana folder, team and datasources, or its deployment
+repo.

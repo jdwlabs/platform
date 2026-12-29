@@ -53,7 +53,7 @@ platform/
 The platform manages custom Helm charts in the `helm-charts/` directory. These are versioned and published automatically to a GitHub Pages-hosted Helm repository:
 
 - **Helm Repo URL**: `https://jdwlabs.github.io/platform/`
-- **Automation**: Managed by the `.github/workflows/release.yaml` workflow, which packages charts and updates the repository index on every `main` branch push.
+- **Automation**: Managed by the `.github/workflows/release.yml` workflow, which packages charts and updates the repository index when a `<chart>-<version>` tag is pushed.
 
 ## Bootstrap surface
 
