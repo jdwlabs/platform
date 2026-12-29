@@ -1198,11 +1198,12 @@ provider answers with HTTP 410 or 404. Each dead model should raise one notice:
 | Failure | 410 (NVIDIA NIM) | 404 (NVIDIA NIM) |
 |---|---|---|
 | Dead primary, a fallback answers | `PrimaryModelGone` | `PrimaryModelGone` |
-| Dead fallback, a later one answers | `ModelRetired` | `ModelNotFound` |
-| Every model dead | `ModelRetired`, one per model name | `ModelNotFound`, one per route and fallback |
+| Dead fallback, a later one answers | not reported | not reported |
+| Every model dead | `PrimaryModelGone`; `ModelRetired` for some of the models | `PrimaryModelGone` |
 
 The first two notices read LiteLLM's own error lines and match NVIDIA NIM's
-wording only. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
+wording only. Since 1.108 LiteLLM writes no such line for a dead fallback while
+a later one answers, so test the fallbacks by hand after a provider drops models. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
 the gateway's callback (`custom-callbacks-configmap.yaml`) prints for a
 request's first failed attempt, the only trace of a dead primary:
 
@@ -1221,13 +1222,10 @@ only 404 and 410. The other lines a reader may meet:
   is a 404 or 410, `LiteLLMPrimaryModelGone` names a primary that is not gone.
 - An error after a streamed reply has started can print `status=none` under a
   fallback's name. It is not reported.
-- A request refused before routing, such as for an unknown model, prints
-  nothing unless the caller sends its own `model_group` in `metadata` or
-  `litellm_metadata`. That value is then printed with status 400, limited to 64
-  safe characters.
+- A request refused before routing prints `status=none` or `status=400` under
+  the route it asked for. It is not reported.
 
-A dead fallback on a provider other than NVIDIA NIM is still not reported while
-something answers. A model retired under two routes can be reported once for
+A model retired under two routes can be reported once for
 each.
 
 Replace the model in `tenants/platform/services/litellm/values.yaml`. Test the
