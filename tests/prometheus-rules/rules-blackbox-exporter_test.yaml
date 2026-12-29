@@ -276,3 +276,605 @@ tests:
       - eval_time: 65m
         alertname: HardwareHostProbeStale
         exp_alerts: []
+
+  - interval: 1m
+    name: every public component passing stays silent
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: IngressPathProbeFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: IngressPathProbeMissing
+        exp_alerts: []
+
+  # A release or a rescheduled pod leaves a component unanswered for a few
+  # probes at most, and must not page.
+  - interval: 1m
+    name: a component back within five probes stays silent
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1 0 0 0 0 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: IngressPathProbeFailed
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: container failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: container-prd-ingress
+              app: container
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to container-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: authui failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: authui-prd-ingress
+              app: authui
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to authui-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: usersui failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: usersui-prd-ingress
+              app: usersui
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to usersui-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: rolesui failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: rolesui-prd-ingress
+              app: rolesui
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to rolesui-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: usersrole failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: usersrole-prd-ingress
+              app: usersrole
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to usersrole-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: profile-service failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: profile-service-prd-ingress
+              app: profile-service
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to profile-service-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: servicediscovery failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: servicediscovery-prd-ingress
+              app: servicediscovery
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "Ingress-path probe to servicediscovery-prd-ingress failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: fwb-map failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '0+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: fwb-map-prd-page
+              app: fwb-map
+              env: prd
+              tenant: jdwillmsen
+              severity: warning
+            exp_annotations:
+              summary: "Public page probe fwb-map-prd-page failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: crew-console failing fires only its own alert
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x8'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '0+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PublicGamePageProbeFailed
+        exp_alerts:
+          - exp_labels:
+              target: crew-console-prd-page
+              app: crew-console
+              env: prd
+              tenant: jdwillmsen
+              severity: warning
+            exp_annotations:
+              summary: "Public page probe crew-console-prd-page failing"
+              description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 6m
+        alertname: IngressPathProbeFailed
+        exp_alerts: []
+
+  - interval: 1m
+    name: authui alone going unreported is noticed
+    input_series:
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: IngressPathProbeStale
+        exp_alerts:
+          - exp_labels:
+              target: authui-prd-ingress
+              app: authui
+              env: prd
+              severity: critical
+            exp_annotations:
+              summary: "No probe result for authui-prd-ingress"
+              description: "Its state is unknown: no replica has reported for 3m. Check the blackbox-exporter pods and this target. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 12m
+        alertname: IngressPathProbeMissing
+        exp_alerts: []
+
+  - interval: 1m
+    name: fwb-map alone going unreported is noticed
+    input_series:
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PublicGamePageProbeStale
+        exp_alerts:
+          - exp_labels:
+              target: fwb-map-prd-page
+              app: fwb-map
+              env: prd
+              tenant: jdwillmsen
+              severity: warning
+            exp_annotations:
+              summary: "No probe result for fwb-map-prd-page"
+              description: "Its state is unknown: no replica has reported for 3m. Check the blackbox-exporter pods and this target. See runbook."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 12m
+        alertname: IngressPathProbeMissing
+        exp_alerts: []
+
+  - interval: 1m
+    name: replacing one exporter replica stays silent
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen",pod="old"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen",pod="new"}'
+        values: '_ _ _ _ _ 1 1 1 1 1 1 1'
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen",pod="other"}'
+        values: '1+0x12'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen",pod="other"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+
+  - interval: 1m
+    name: both replicas briefly gone at once stays silent
+    input_series:
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="authui-prd-ingress",app="authui",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="usersui-prd-ingress",app="usersui",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="rolesui-prd-ingress",app="rolesui",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="usersrole-prd-ingress",app="usersrole",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="profile-service-prd-ingress",app="profile-service",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="servicediscovery-prd-ingress",app="servicediscovery",env="prd"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="fwb-map-prd-page",app="fwb-map",env="prd",tenant="jdwillmsen"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+      - series: 'probe_success{target="crew-console-prd-page",app="crew-console",env="prd",tenant="jdwillmsen"}'
+        values: '1 1 stale _ 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PublicGamePageProbeStale
+        exp_alerts: []
+
+  - interval: 1m
+    name: the test environment going unreported stays silent
+    input_series:
+      - series: 'probe_success{target="container-non-ingress",app="container",env="non"}'
+        values: '1 1 1 stale'
+      - series: 'probe_success{target="container-prd-ingress",app="container",env="prd"}'
+        values: '1+0x12'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: IngressPathProbeStale
+        exp_alerts: []
