@@ -69,3 +69,55 @@ spec:
             summary: 'About {{ printf "%.0f" $value }} refused sign-ins in production in the last hour'
             description: "Someone may be guessing passwords. First check whether it is still climbing and whether sign-ins are succeeding too: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+        - alert: JdwlabsPasswordRefusalsSteady
+          # The services' own count, over a longer window and a lower number
+          # than above, so steady low-rate guessing adds up. It also covers the
+          # current-password check. Every reason counts: while the limit only
+          # reports, a try marked waiting or busy still ran and is not counted
+          # as wrong_password.
+          #
+          # These series exist at zero from pod start, so increase() alone
+          # covers new and restarted pods.
+          #
+          # Silent about sign-in if the alert above fired within this window:
+          # it has already reported those refusals, which stay in this window
+          # after it resolves. The wait is long enough for it to fire first, or
+          # one flood would give two messages. It does not see the
+          # current-password check, so that is never silenced.
+          #
+          # info for the same reason as above.
+          expr: |
+            sum by (namespace, surface) (
+              increase(sign_in_refusals_total{namespace="jdwlabs-prd"}[2h])
+            ) > 15
+            unless on (namespace, surface)
+            label_replace(
+              last_over_time(ALERTS{alertname="JdwlabsSignInRefusalsHigh", alertstate="firing"}[2h]),
+              "surface", "sign_in", "", ""
+            )
+          for: 20m
+          labels:
+            severity: info
+            tenant: jdwlabs
+          annotations:
+            summary: 'About {{ printf "%.0f" $value }} counted password tries ({{ $labels.surface }}) in production in the last two hours'
+            description: "Someone may be guessing passwords slowly. Check which reasons are climbing and whether sign-ins are succeeding too: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+        - alert: JdwlabsPasswordChecksBusy
+          # A replica at its cap on password checks refuses whoever comes next,
+          # right password or not. Only while enforcing: reporting keeps nobody
+          # out. Fires beside the refusal count on purpose, which does not say
+          # that other people may be affected.
+          #
+          # info for the same reason as above.
+          expr: |
+            sum by (namespace) (
+              increase(sign_in_refusals_total{namespace="jdwlabs-prd", reason="busy", mode="enforce"}[10m])
+            ) > 10
+          labels:
+            severity: info
+            tenant: jdwlabs
+          annotations:
+            summary: 'About {{ printf "%.0f" $value }} password checks turned away as busy in production in the last 10 minutes'
+            description: "People may be unable to sign in or change their password, even with the right one: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#refused-sign-ins-in-production-jdwlabssigninrefusalshigh"
