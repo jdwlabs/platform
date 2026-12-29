@@ -32,6 +32,12 @@ def tenant(name="t", namespaces=("ns", "other"), services=(service("a"), service
 ONE = "tenants/one/tenant.yaml"
 TWO = "tenants/two/tenant.yaml"
 BOTH = (service("a"), service("b"))
+CHART = "helm-charts/tenant-envelope/values.yaml"
+
+
+def defaults(url="https://x/platform.git", revision="main", deployment="main"):
+    return (f"deploymentRepo:\n  url: ''\n  revision: {deployment}\n"
+            f"_platform:\n  repoURL: {url}\n  revision: {revision}\n")
 
 
 class RepoCase(unittest.TestCase):
@@ -40,7 +46,7 @@ class RepoCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.repo = Path(tmp.name)
         self.git("init", "-q", "-b", "main")
-        self.base = self.commit({ONE: tenant(), TWO: tenant("two")})
+        self.base = self.commit({ONE: tenant(), TWO: tenant("two"), CHART: defaults()})
 
     def git(self, *args):
         return subprocess.run(
@@ -113,6 +119,17 @@ class Changes(RepoCase):
     def test_moved_service(self):
         for changed in (service("a", namespace="other"), service("a", chart="d")):
             self.assert_fails({ONE: tenant(services=(changed, service("b")))}, "move service/one/a: <reason>")
+
+    def test_changed_chart_path(self):
+        self.base = self.commit({ONE: tenant(services=(flagged("a", chartPath="x"), service("b")))})
+        self.assert_fails({ONE: tenant(services=(flagged("a", chartPath="y"), service("b")))},
+                          "changes chartPath from x to y")
+
+    def test_raw_manifests_switched_either_way(self):
+        raw = tenant(services=(flagged("a", rawManifests="true"), service("b")))
+        self.assert_fails({ONE: raw}, "rawManifests from False to True")
+        self.base = self.git("rev-parse", "HEAD")
+        self.assert_fails({ONE: tenant()}, "rawManifests from True to False")
 
     def test_yaml_that_crashes_the_parser(self):
         for text in ("name: !!bool maybe\n", "name: !!timestamp foo\n"):
@@ -262,6 +279,95 @@ class Sources(RepoCase):
     def test_platform_source_spelled_out_as_default_passes(self):
         code, out = self.check({ONE: tenant() + "_platform:\n  revision: main\n"})
         self.assertEqual(code, 0, out)
+
+
+class EffectiveSource(RepoCase):
+    RAW = {"rawManifests": "true", "repo": "''", "chart": "''", "postInstall": "true"}
+
+    def edit(self, before, after):
+        self.base = self.commit({ONE: tenant(services=(before, service("b")))})
+        return self.check({ONE: tenant(services=(after, service("b")))})
+
+    def assert_no_change(self, before, after):
+        code, out = self.edit(before, after)
+        self.assertEqual(code, 0, out)
+
+    def raw(self, **changed):
+        flags = {k: v for k, v in {**self.RAW, **changed}.items() if v is not None}
+        return "  - name: a\n    namespace: ns\n" + "".join(f"    {k}: {v}\n" for k, v in flags.items())
+
+    def test_fields_a_raw_manifests_service_never_reads(self):
+        for changed in ({"postInstall": "false"}, {"postInstall": None}, {"repo": None, "chart": None},
+                        {"repo": "https://x", "chart": "d", "chartPath": "p"}):
+            self.assert_no_change(self.raw(), self.raw(**changed))
+
+    def test_empty_chart_path_is_the_same_as_absent(self):
+        self.assert_no_change(flagged("a", chartPath="''"), service("a"))
+        self.assert_no_change(service("a"), flagged("a", chartPath="''"))
+
+    def test_chart_is_unused_beside_a_chart_path(self):
+        self.assert_no_change(flagged("a", chartPath="p"),
+                              flagged("a", chartPath="p").replace("chart: c", "chart: d"))
+
+    def test_default_deployment_revision(self):
+        spelled = tenant().replace("  url:", "  revision: main\n  url:")
+        for before, after in ((spelled, tenant()), (tenant(), spelled)):
+            self.base = self.commit({ONE: before})
+            code, out = self.check({ONE: after})
+            self.assertEqual(code, 0, out)
+
+    def test_null_deployment_revision_is_not_the_default(self):
+        code, out = self.check({ONE: tenant().replace("  url:", "  revision:\n  url:")})
+        self.assertEqual(code, 1, out)
+        self.assertIn("move deploymentRepo/one: <reason>", out)
+
+
+class ChartDefaults(RepoCase):
+    def test_changed_platform_default(self):
+        for changed in (defaults(revision="old"), defaults(url="https://x/fork.git")):
+            code, out = self.check({CHART: changed})
+            self.assertEqual(code, 1, out)
+            self.assertIn("move platformSource/one: <reason>", out)
+            self.assertIn("move platformSource/two: <reason>", out)
+
+    def test_changed_deployment_revision_default(self):
+        code, out = self.check({CHART: defaults(deployment="old")})
+        self.assertEqual(code, 1, out)
+        self.assertIn("move deploymentRepo/one: <reason>", out)
+
+    def test_declared_default_change(self):
+        code, out = self.check({CHART: defaults(revision="old"), car.DECLARATIONS:
+                                "move platformSource/one: x\nmove platformSource/two: x\n"})
+        self.assertEqual(code, 0, out)
+
+    def test_overriding_tenant_is_not_affected(self):
+        self.base = self.commit({ONE: tenant() + "_platform:\n  revision: pinned\n", TWO: None})
+        code, out = self.check({CHART: defaults(revision="old")})
+        self.assertEqual(code, 0, out)
+
+    def test_defaults_that_cannot_be_read_fail_closed(self):
+        for text in ("a: !!bool maybe\n", "[]\n", None):
+            code, out = self.check({CHART: text})
+            self.assertEqual(code, 1, out)
+            self.assertIn(CHART, out)
+            self.base = self.git("rev-parse", "HEAD")
+            self.check({CHART: defaults()})
+            self.base = self.git("rev-parse", "HEAD")
+
+    def test_broken_defaults_on_the_base_do_not_block(self):
+        self.base = self.commit({CHART: "a: [\n"})
+        for files in ({"x": "1\n"}, {CHART: defaults()}):
+            code, out = self.check(files)
+            self.assertEqual(code, 0, out)
+
+
+class Rollback(RepoCase):
+    def test_reverting_a_declared_move_needs_a_second_line(self):
+        line = "move service/one/a: x\n"
+        moved = tenant(services=(service("a", namespace="other"), service("b")))
+        self.base = self.commit({ONE: moved, car.DECLARATIONS: line})
+        self.assertEqual(self.check({ONE: tenant()})[0], 1)
+        self.assertEqual(self.check({car.DECLARATIONS: line + "move service/one/a: roll back\n"})[0], 0)
 
 
 class BrokenBase(RepoCase):
