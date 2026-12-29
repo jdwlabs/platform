@@ -12,7 +12,9 @@ change adds a line to tenants/removals.txt:
 
 where <id> is tenant/<tenant>, namespace/<tenant>/<name>,
 service/<tenant>/<name>, deploymentRepo/<tenant> or platformSource/<tenant>.
-Removing a tenant covers everything in it. A repaired file is compared with its
+Removing a tenant covers everything in it. What is compared is what the chart
+renders: fields it does not read for an entry are ignored, and its own defaults
+are read from its values.yaml on each side. A repaired file is compared with its
 last readable version.
 
 A service's revision is not guarded: it is how a service is upgraded. Only a line the change itself adds counts, so an old line
@@ -31,12 +33,11 @@ from pathlib import Path
 import yaml
 
 DECLARATIONS = "tenants/removals.txt"
+CHART_VALUES = "helm-charts/tenant-envelope/values.yaml"
 CONFIG = re.compile(r"tenants/([^/]+)/tenant\.yaml")
 DECLARATION = re.compile(r"(remove|move|repair) (\S+): *(\S.*)")
 # A change to one of these makes Argo CD prune what the service deployed.
 MOVE_FIELDS = ("namespace", "repo", "chart", "chartPath", "rawManifests", "postInstall")
-# What the envelope chart reads when a tenant.yaml does not override it.
-PLATFORM_SOURCE = {"repoURL": "https://github.com/jdwlabs/platform.git", "revision": "main"}
 # The generator runs "git ls-files", whose "*" also matches "/".
 READ_BY_ARGO = re.compile(r"tenants/.+/tenant\.yaml")
 
@@ -77,15 +78,43 @@ def resolve_base(repo, event, before):
 
 def read_base(repo, base):
     paths = git(repo, "ls-tree", "-r", "-z", "--name-only", base, "--", "tenants").split("\0")
-    return {p: git(repo, "show", f"{base}:{p}") for p in paths if READ_BY_ARGO.fullmatch(p) or p == DECLARATIONS}
+    files = {p: git(repo, "show", f"{base}:{p}") for p in paths if READ_BY_ARGO.fullmatch(p) or p == DECLARATIONS}
+    if git(repo, "ls-tree", "--name-only", base, "--", CHART_VALUES):
+        files[CHART_VALUES] = git(repo, "show", f"{base}:{CHART_VALUES}")
+    return files
 
 
 def read_head(repo):
-    paths = [*repo.glob("tenants/**/tenant.yaml"), repo / DECLARATIONS]
+    paths = [*repo.glob("tenants/**/tenant.yaml"), repo / DECLARATIONS, repo / CHART_VALUES]
     return {p.relative_to(repo).as_posix(): p.read_text(errors="replace") for p in paths if p.is_file()}
 
 
-def parse_file(path, text):
+def parse_defaults(text):
+    """What the envelope chart uses when a tenant.yaml does not set it, or None."""
+    try:
+        document = yaml.safe_load(text)
+        platform, deployment = document["_platform"], document["deploymentRepo"]
+        return {
+            "_platform": {f: platform.get(f) for f in ("repoURL", "revision")},
+            "revision": deployment.get("revision"),
+        }
+    except Exception:  # bad tags raise KeyError, AttributeError and others
+        return None
+
+
+def service_source(entry):
+    """Reduce a services entry to what the chart renders from it."""
+    values = {f: entry.get(f) or None for f in MOVE_FIELDS}
+    raw = values["rawManifests"] = bool(values["rawManifests"])
+    values["postInstall"] = bool(values["postInstall"]) and not raw
+    if raw:
+        values.update(repo=None, chart=None, chartPath=None)
+    elif values["chartPath"]:
+        values["chart"] = None
+    return values
+
+
+def parse_file(path, text, defaults):
     """Map each id to what decides where and what it deploys, or report why not."""
     tenant = CONFIG.fullmatch(path).group(1)
     try:
@@ -98,12 +127,14 @@ def parse_file(path, text):
 
     repository = document.get("deploymentRepo")
     if isinstance(repository, dict) and repository.get("url"):
-        found[f"deploymentRepo/{tenant}"] = [{f: repository.get(f) for f in ("url", "revision")}]
+        found[f"deploymentRepo/{tenant}"] = [
+            {"url": repository.get("url"), "revision": repository.get("revision", defaults["revision"])}
+        ]
     override = document.get("_platform")
     override = override if isinstance(override, dict) else {}
-    found[f"platformSource/{tenant}"] = [{f: override.get(f, d) for f, d in PLATFORM_SOURCE.items()}]
+    found[f"platformSource/{tenant}"] = [{f: override.get(f, d) for f, d in defaults["_platform"].items()}]
 
-    for key, kind, fields in (("namespaces", "namespace", ()), ("services", "service", MOVE_FIELDS)):
+    for key, kind, source in (("namespaces", "namespace", lambda _: {}), ("services", "service", service_source)):
         entries = document.get(key)
         if not isinstance(entries, list):
             problems.append(f"{clean(path)}: '{key}' is missing or is not a list")
@@ -113,12 +144,7 @@ def parse_file(path, text):
             if not isinstance(name, str) or not name:
                 problems.append(f"{clean(path)}: {key}[{index}] has no name")
                 continue
-            values = {f: entry.get(f) for f in fields}
-            # The chart tests these for truth, so absent and false are the same.
-            for flag in ("rawManifests", "postInstall"):
-                if flag in values:
-                    values[flag] = bool(values[flag])
-            found.setdefault(f"{kind}/{tenant}/{name}", []).append(values)
+            found.setdefault(f"{kind}/{tenant}/{name}", []).append(source(entry))
     return found, problems
 
 
@@ -142,9 +168,9 @@ def parse_declarations(text):
     return found, unreadable
 
 
-def last_readable(path, history):
+def last_readable(path, history, defaults):
     for text in history(path):
-        entries, problems = parse_file(path, text)
+        entries, problems = parse_file(path, text, defaults)
         if not problems:
             return entries
     print(f"::warning::{clean(path)}: no readable version in history, nothing to compare with")
@@ -162,16 +188,27 @@ def compare(base_files, head_files, history):
         else:
             print(f"::warning::{DECLARATIONS}: cannot read line: {clean(line)}")
 
+    base_defaults = parse_defaults(base_files.get(CHART_VALUES, ""))
+    head_defaults = parse_defaults(head_files.get(CHART_VALUES, ""))
+    if head_defaults is None:
+        message = f"{CHART_VALUES}: cannot read the _platform and deploymentRepo defaults"
+        if base_defaults is not None or head_files.get(CHART_VALUES) != base_files.get(CHART_VALUES):
+            return [*errors, message]
+        print(f"::warning::{message} (already on the base branch, unchanged here)")
+    empty = {"_platform": {}, "revision": None}
+    head_defaults = head_defaults or base_defaults or empty
+    base_defaults = base_defaults or head_defaults
+
     before, after = {}, {}
     for path in sorted(base_files.keys() | head_files.keys()):
-        if path == DECLARATIONS:
+        if path in (DECLARATIONS, CHART_VALUES):
             continue
         if not CONFIG.fullmatch(path):
             if path in head_files:
                 errors.append(f"{clean(path)}: Argo CD reads this too, because its '*' matches '/'; keep tenant files at tenants/<tenant>/tenant.yaml")
             continue
-        old, old_problems = parse_file(path, base_files[path]) if path in base_files else ({}, [])
-        new, new_problems = parse_file(path, head_files[path]) if path in head_files else ({}, [])
+        old, old_problems = parse_file(path, base_files[path], base_defaults) if path in base_files else ({}, [])
+        new, new_problems = parse_file(path, head_files[path], head_defaults) if path in head_files else ({}, [])
         if old_problems:
             # Failing here unconditionally would leave no way to repair the base
             # branch, and would block every change that does not touch the file.
@@ -187,7 +224,7 @@ def compare(base_files, head_files, history):
                 )
                 continue
             print(f"::warning::{clean(path)}: repair declared, comparing with its last readable version")
-            old = last_readable(path, history)
+            old = last_readable(path, history, base_defaults)
         if new_problems:
             errors.extend(new_problems)
             continue
