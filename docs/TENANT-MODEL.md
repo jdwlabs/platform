@@ -147,10 +147,36 @@ resolves to nothing.
 The AppProject's `sourceRepos` is derived from `deploymentRepo.url` by the
 `tenant-envelope` chart, so no separate project change is required.
 
+## Removing a service, namespace or tenant
+
+Argo CD deletes what an entry of `tenant.yaml` deployed when the entry
+disappears, so CI (`go-build-test`) fails unless the same change adds a line to
+`tenants/removals.txt`:
+
+```
+remove service/<tenant>/<name>: <reason>     # removed or renamed
+remove namespace/<tenant>/<name>: <reason>   # removed or renamed
+remove tenant/<tenant>: <reason>             # covers everything in the tenant
+remove deploymentRepo/<tenant>: <reason>     # url emptied
+move service/<tenant>/<name>: <reason>       # namespace, repo, chart, chartPath or rawManifests
+                                             # changed, or postInstall turned off or dropped
+move tenant/<tenant>: <reason>               # name changed
+move deploymentRepo/<tenant>: <reason>       # url or revision changed
+move platformSource/<tenant>: <reason>       # _platform.repoURL or _platform.revision changed
+repair tenants/<tenant>/tenant.yaml: <reason>  # the copy on main cannot be read
+```
+
+Only lines the change adds count, so keep the old ones; rewording one adds
+nothing. A repaired file is compared with its last readable version. A service's
+`revision` is not guarded, because that is how a service is upgraded. Tenant
+files live only at `tenants/<tenant>/tenant.yaml`: Argo CD's `*` also matches
+`/`, so CI rejects a deeper one. `services` and
+`namespaces` must stay lists: removing the last entry leaves `[]`.
+
 ## Removing a tenant
 
-Removing `tenants/<name>/` is destructive, and nothing asks for confirmation.
-Once the change is on `main`, Argo CD deletes the tenant's
+Removing `tenants/<name>/` is destructive. CI only asks for a declared line; Argo
+CD asks for nothing. Once the change is on `main`, Argo CD deletes the tenant's
 `governance-<name>` Application and with it the AppProject, the
 ApplicationSets and their Applications, and the tenant's namespaces with
 everything in them, PersistentVolumeClaims included.
@@ -164,7 +190,8 @@ Before you remove the folder:
    with `Retain` keeps its data; one with `Delete` (the `local-path` and
    `longhorn-static` classes) is destroyed with its claim.
 
-Then delete the directory and merge the change.
+Then delete the directory, add `remove tenant/<name>: <reason>` to
+`tenants/removals.txt` in the same change, and merge it.
 
 A retained volume is left `Released`. Reconnecting it is manual: clear the
 PersistentVolume's `claimRef` and bind a new claim that names it straight away,
