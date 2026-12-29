@@ -90,7 +90,7 @@ def parse_file(path, text):
     tenant = CONFIG.fullmatch(path).group(1)
     try:
         document = yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError):
+    except Exception:  # bad tags raise KeyError, AttributeError and others
         return {}, [f"{clean(path)}: not valid YAML"]
     if not isinstance(document, dict):
         return {}, [f"{clean(path)}: not a mapping"]
