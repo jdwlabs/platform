@@ -1,0 +1,145 @@
+rule_files:
+  - rules/argocd-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a set stuck in error fires after 15 minutes and clears when it recovers
+    interval: 1m
+    input_series:
+      - series: argocd_appset_info{name="s", resource_update_status="ApplicationSetUpToDate"}
+        values: "1x9 stale _x29 1x20"
+      - series: argocd_appset_info{name="s", resource_update_status="ErrorOccurred"}
+        values: "_x10 1x29 stale"
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: ArgoCDAppSetNotUpToDate
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ArgoCDAppSetNotUpToDate
+        exp_alerts:
+          - exp_labels: {severity: warning, name: s}
+            exp_annotations:
+              summary: "ArgoCD ApplicationSet s is not up to date"
+              description: "First read the error: kubectl -n argocd describe applicationset s. The set has not been up to date for 15 minutes, so changes in Git may not be reaching its applications."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 45m
+        alertname: ArgoCDAppSetNotUpToDate
+        exp_alerts: []
+
+  - name: a short error does not fire
+    interval: 1m
+    input_series:
+      - series: argocd_appset_info{name="s", resource_update_status="ErrorOccurred"}
+        values: "1x10 stale"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ArgoCDAppSetNotUpToDate
+        exp_alerts: []
+
+  - name: a drop fires and clears by itself after a day
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x59 3x1600"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x1660"
+    alert_rule_test:
+      - eval_time: 69m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts: []
+      - eval_time: 72m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts:
+          - exp_labels: {severity: critical, name: s}
+            exp_annotations: &three
+              summary: "ArgoCD ApplicationSet s lost applications or is gone"
+              description: >-
+                First check whether this removal was planned: recent merges to tenants/ or bootstrap/ here and, for a
+                -deployments set, to argocd/ in the tenant's deployments repo. ApplicationSet s now owns
+                3 applications, fewer than at some point in the last day; 0 also means the set itself may be
+                deleted. A planned removal clears within a day.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 25h10m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts: []
+
+  - name: a failed scrape does not resolve and restart a firing alert
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x59 3x20 stale 3x40"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x80 0 1x40"
+    alert_rule_test:
+      - eval_time: 81m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts:
+          - exp_labels: {severity: critical, name: s}
+            exp_annotations: *three
+
+  - name: a set that disappears fires and clears by itself after a day
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x59 stale"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x1600"
+    alert_rule_test:
+      - eval_time: 72m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts:
+          - exp_labels: {severity: critical, name: s}
+            exp_annotations:
+              summary: "ArgoCD ApplicationSet s lost applications or is gone"
+              description: >-
+                First check whether this removal was planned: recent merges to tenants/ or bootstrap/ here and, for a
+                -deployments set, to argocd/ in the tenant's deployments repo. ApplicationSet s now owns
+                0 applications, fewer than at some point in the last day; 0 also means the set itself may be
+                deleted. A planned removal clears within a day.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+      - eval_time: 25h10m
+        alertname: ArgoCDAppSetLostApplications
+        exp_alerts: []
+
+  # A new pod means new series, and the old ones end.
+  - name: a controller restart with a scrape gap does not fire
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x59 stale"
+      - series: argocd_appset_owned_applications{name="s", pod="b"}
+        values: "_x75 4x60"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x59 0x14 1x61"
+    alert_rule_test:
+      - {eval_time: 72m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 75m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 90m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+
+  - name: a restarted controller that is up before it lists its sets does not fire
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x59 stale"
+      - series: argocd_appset_owned_applications{name="s", pod="b"}
+        values: "_x68 4x60"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x130"
+    alert_rule_test:
+      - {eval_time: 68m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 80m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+
+  # A Prometheus restart or missed scrapes leave holes with no staleness marker.
+  - name: missed scrapes and a hole in the data do not fire
+    interval: 1m
+    input_series:
+      - series: argocd_appset_owned_applications{name="s", pod="a"}
+        values: "4x30 _x2 4x20 _x30 4x30"
+      - series: up{job="argocd-applicationset-controller-metrics"}
+        values: "1x30 _x2 1x20 _x30 1x30"
+    alert_rule_test:
+      - {eval_time: 34m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 70m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 85m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+      - {eval_time: 100m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
