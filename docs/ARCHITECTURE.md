@@ -21,7 +21,7 @@ Platform and Infrastructure are shared. Delivery and Applications belong to a
 tenant, and the tenant boundary sits between them and the platform.
 
 **Baseline a tenant inherits** from `helm-charts/tenant-envelope`, without
-configuring it: an ArgoCD AppProject scoped to its own repos and namespaces,
+configuring it: ArgoCD AppProjects scoped to its own repos and namespaces,
 Pod Security Standards labels on each namespace, network policies (default
 deny once the namespace sets `enforce: true`), resource quotas, limit ranges,
 priority classes, and its slice of the observability stack.
@@ -94,9 +94,14 @@ few times, then waits for a new revision or a manual sync.
 
 ### `extraSourceRepos` and multi-source Apps
 
-The tenant's AppProject already allows this repo, `deploymentRepo.url` and the
-`repo` of every entry under `services`. Declare a repo in `tenant.yaml` only if
-an Application needs one beyond those:
+Each ApplicationSet gets its own project with only what it deploys.
+`tenant-<name>-services` takes this repo, the `repo` and `namespace` of every
+`services` entry, and the kinds those entries need
+(`project.extraServiceResources` adds more). `tenant-<name>` takes
+`deploymentRepo.url` and the workload namespaces, without `arc: true` ones
+unless `project.runnerNamespaces` is set. The elevated platform tenant has no
+deployments set and keeps one project. A deployments Application that needs
+another source repo declares it:
 
 ```yaml
 project:

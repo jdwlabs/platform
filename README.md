@@ -37,9 +37,9 @@ flowchart TD
     cli -.-> argocd
 ```
 
-ArgoCD syncs `main`, so merging is deploying. The `governance` ApplicationSet scans `tenants/*/tenant.yaml` and renders `helm-charts/tenant-envelope` once per tenant; that chart creates the tenant's AppProject plus its `services` and `deployments` ApplicationSets, which read values from this repository or from the tenant's deployments repo. The platform itself is a tenant: `tenants/platform/tenant.yaml` and `tenants/platform/services/`.
+ArgoCD syncs `main`, so merging is deploying. The `governance` ApplicationSet scans `tenants/*/tenant.yaml` and renders `helm-charts/tenant-envelope` once per tenant; that chart creates the tenant's AppProjects plus its `services` and `deployments` ApplicationSets, which read values from this repository or from the tenant's deployments repo. The platform itself is a tenant: `tenants/platform/tenant.yaml` and `tenants/platform/services/`.
 
-Every tenant inherits a baseline from `helm-charts/tenant-envelope` without configuring it: an AppProject scoped to its own repos and namespaces, Pod Security Standards labels, default-deny network policies, resource quotas, limit ranges, priority classes and its slice of the observability stack.
+Every tenant inherits a baseline from `helm-charts/tenant-envelope` without configuring it: AppProjects scoped to its own repos and namespaces, Pod Security Standards labels, default-deny network policies, resource quotas, limit ranges, priority classes and its slice of the observability stack.
 
 ## Structure
 
