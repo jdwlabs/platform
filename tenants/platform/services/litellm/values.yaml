@@ -135,6 +135,10 @@ proxy_config:
     # LITELLM_MASTER_KEY is injected from the litellm-secrets ESO secret above.
     master_key: os.environ/LITELLM_MASTER_KEY
     store_model_in_db: true
+    # Fallbacks below are ours, not a caller's choice. With the default, a key
+    # limited to one route gets an error instead of that route's fallback. Such
+    # a key still cannot call the fallback itself.
+    enforce_fallback_model_access: false
   router_settings:
     redis_host: litellm-redis.ai-sre.svc.cluster.local
     redis_port: 6379
