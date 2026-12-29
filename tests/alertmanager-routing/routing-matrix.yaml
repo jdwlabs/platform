@@ -331,6 +331,24 @@ cases:
       namespace: jdwillmsen-prd
     receivers: ['ai-sre', 'discord']
 
+  - name: a public game page warning reaches the agent and humans
+    labels:
+      alertname: PublicGamePageProbeFailed
+      severity: warning
+      tenant: jdwillmsen
+      app: fwb-map
+      env: prd
+    receivers: ['ai-sre', 'discord']
+
+  - name: a public game page going unreported reaches the agent and humans
+    labels:
+      alertname: PublicGamePageProbeStale
+      severity: warning
+      tenant: jdwillmsen
+      app: crew-console
+      env: prd
+    receivers: ['ai-sre', 'discord']
+
   # Below critical/warning the tenant route is the only one that matches, so
   # the tenant alert still reaches a human without the agent mirror.
   - name: jdwlabs info reaches the tenant route only

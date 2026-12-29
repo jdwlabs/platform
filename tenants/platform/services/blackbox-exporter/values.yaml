@@ -9,6 +9,115 @@ config:
     tcp_connect:
       prober: tcp
       timeout: 5s
+    # One module per public page or API, because the expected content is module
+    # config. The frontends and servicediscovery answer 200 for paths that do
+    # not exist, so a status code alone proves very little.
+    # Redirects are not followed: a bounce to a sign-in or error page must not
+    # pass as the thing asked for. The frontends also have to name a hashed
+    # production bundle, which an unbuilt or placeholder index page does not.
+    public_container:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>Container</title>'
+          - 'src="main\.[0-9a-f]+\.js"'
+    public_authui:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>Auth UI</title>'
+          - 'src="main\.[0-9a-f]+\.js"'
+    public_usersui:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>Users UI</title>'
+          - 'src="main\.[0-9a-f]+\.js"'
+    public_rolesui:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>Roles UI</title>'
+          - 'src="main\.[0-9a-f]+\.js"'
+    public_usersrole:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '"status":"UP"'
+    public_servicediscovery:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - 'Service is healthy'
+    public_fwb_map:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>World map</title>'
+    public_crew_console:
+      prober: http
+      timeout: 5s
+      http:
+        method: GET
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        fail_if_body_not_matches_regexp:
+          - '<title>Crew control</title>'
+    # profile-service has no anonymous success answer on its public paths, and
+    # usersrole refuses a signed-out GET identically, so that would pass with
+    # the route gone. A CORS preflight differs: profile-service lists the
+    # allowed methods with a space after each comma, usersrole without. It
+    # changes nothing, and it does not show that the database is reachable.
+    public_profiles_preflight:
+      prober: http
+      timeout: 5s
+      http:
+        method: OPTIONS
+        follow_redirects: false
+        preferred_ip_protocol: ip4
+        valid_status_codes: [200]
+        headers:
+          Origin: https://usersui.prd.jdwlabs.com
+          Access-Control-Request-Method: GET
+        fail_if_header_not_matches:
+          - header: Access-Control-Allow-Methods
+            regexp: '^GET, '
 
 # Two replicas, on two different hypervisors. With one, the exporter is a
 # guest of the thing it watches: when its node's host powers off, the probe
@@ -60,7 +169,8 @@ strategy:
 podDisruptionBudget:
   maxUnavailable: 1
 
-# Live usage sits ~44Mi with eight targets (a synthetic-probe daemon issuing a
+# Live usage peaked near 51Mi over a week with ten targets; eighteen are
+# declared and that load is not yet measured (a synthetic-probe daemon issuing a
 # handful of connects per scrape interval, not a request-serving service).
 # The request covers that rather than undercutting it: three of the five
 # workers run at 98-99% of allocatable memory already requested, and a pod
@@ -162,7 +272,7 @@ serviceMonitor:
     - name: container-prd-ingress
       url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
       hostname: container.prd.jdwlabs.com
-      module: http_2xx
+      module: public_container
       additionalMetricsRelabels:
         app: container
         env: prd
@@ -173,6 +283,71 @@ serviceMonitor:
       additionalMetricsRelabels:
         app: container
         env: non
+
+    # The other public components, probed the same way and for the same reason
+    # as container above. Production only: the test environment does not page.
+    # The console is a control page,
+    # so it gets a plain GET of its front page and nothing that acts.
+    - name: authui-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
+      hostname: authui.prd.jdwlabs.com
+      module: public_authui
+      additionalMetricsRelabels:
+        app: authui
+        env: prd
+    - name: usersui-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
+      hostname: usersui.prd.jdwlabs.com
+      module: public_usersui
+      additionalMetricsRelabels:
+        app: usersui
+        env: prd
+    - name: rolesui-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
+      hostname: rolesui.prd.jdwlabs.com
+      module: public_rolesui
+      additionalMetricsRelabels:
+        app: rolesui
+        env: prd
+    - name: usersrole-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/actuator/health"
+      hostname: usersrole.prd.jdwlabs.com
+      module: public_usersrole
+      additionalMetricsRelabels:
+        app: usersrole
+        env: prd
+    - name: profile-service-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/api/profiles"
+      hostname: usersrole.prd.jdwlabs.com
+      module: public_profiles_preflight
+      additionalMetricsRelabels:
+        app: profile-service
+        env: prd
+    - name: servicediscovery-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/health"
+      hostname: servicediscovery.prd.jdwlabs.com
+      module: public_servicediscovery
+      additionalMetricsRelabels:
+        app: servicediscovery
+        env: prd
+    # "-page", not "-ingress": the game pages warn their own tenant instead
+    # of paging, so the critical ingress rules must not select them.
+    - name: fwb-map-prd-page
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
+      hostname: fwb.prd.jdwlabs.com
+      module: public_fwb_map
+      additionalMetricsRelabels:
+        app: fwb-map
+        env: prd
+        tenant: jdwillmsen
+    - name: crew-console-prd-page
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/"
+      hostname: crew.prd.jdwlabs.com
+      module: public_crew_console
+      additionalMetricsRelabels:
+        app: crew-console
+        env: prd
+        tenant: jdwillmsen
 
     # 192.168.1.199 is the single HAProxy VM in front of the Kubernetes API,
     # the Talos API and all HTTP(S) ingress. Nothing above probes it: the
@@ -309,13 +484,15 @@ prometheusRule:
     # max across exporter replicas, for the reason given on
     # HardwareHostUnreachable.
     - alert: IngressPathProbeFailed
-      expr: max by (target, instance, app, env) (probe_success{target=~".*-ingress"}) == 0
+      expr: max by (target, app, env) (probe_success{target=~".*-ingress"}) == 0
       for: 5m
       labels:
         severity: critical
       annotations:
         summary: "Ingress-path probe to {{ $labels.target }} failing"
-        description: "An HTTP probe through platform-gateway-nginx to {{ $labels.target }} ({{ $labels.app }}/{{ $labels.env }}) failed for 5m. Runs in-cluster now, so a LAN-router hairpin can't cause it — check pod-to-pod/NodePort connectivity before assuming Cilium desync. See runbook."
+        description: >-
+          No answer, wrong status or missing content for 5m. Check the app's
+          pods and last release, then the gateway path. See runbook.
         runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
     # The same dead-man's-switch gap HardwareHostProbeMissing closes for the
@@ -333,6 +510,54 @@ prometheusRule:
       annotations:
         summary: "Ingress-path reachability probes have stopped reporting entirely"
         description: "No probe_success series found for the ingress-path targets for 10m — the blackbox-exporter deployment or its ServiceMonitor may be down. The Cilium-desync ingress blind spot this probe exists to close is unmonitored until this is fixed."
+        runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+    # IngressPathProbeMissing needs every -ingress series gone, so one target
+    # that stops reporting would go unnoticed. Two windows for the reason given
+    # on HardwareHostProbeStale; max by drops `pod`, so replacing one replica
+    # stays quiet. env keeps the test environment from paging.
+    - alert: IngressPathProbeStale
+      expr: |
+        max by (target, app, env) (present_over_time(probe_success{target=~".*-ingress",env="prd"}[1h]))
+        unless
+        max by (target, app, env) (present_over_time(probe_success{target=~".*-ingress",env="prd"}[3m]))
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: "No probe result for {{ $labels.target }}"
+        description: >-
+          Its state is unknown: no replica has reported for 3m. Check the
+          blackbox-exporter pods and this target. See runbook.
+        runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+    # A game page being down is worth a message, not a page in the night: these
+    # warn the owning tenant, whose warnings repeat daily.
+    - alert: PublicGamePageProbeFailed
+      expr: max by (target, app, env, tenant) (probe_success{target=~".*-page"}) == 0
+      for: 5m
+      labels:
+        severity: warning
+      annotations:
+        summary: "Public page probe {{ $labels.target }} failing"
+        description: >-
+          No answer, wrong status or missing content for 5m. Check the app's
+          pods and last release, then the gateway path. See runbook.
+        runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+    - alert: PublicGamePageProbeStale
+      expr: |
+        max by (target, app, env, tenant) (present_over_time(probe_success{target=~".*-page"}[1h]))
+        unless
+        max by (target, app, env, tenant) (present_over_time(probe_success{target=~".*-page"}[3m]))
+      for: 2m
+      labels:
+        severity: warning
+      annotations:
+        summary: "No probe result for {{ $labels.target }}"
+        description: >-
+          Its state is unknown: no replica has reported for 3m. Check the
+          blackbox-exporter pods and this target. See runbook.
         runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
     # The load-balancer address going dark is its own incident class, not a
