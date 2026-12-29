@@ -77,33 +77,74 @@ specific surfaces directly to recover from known-bad states.
 ### Governance ApplicationSet (`bootstrap/governance-appset.yaml`)
 - Scans `tenants/*/tenant.yaml` via git file generator.
 - Renders `helm-charts/tenant-envelope` for each tenant.
-- Generates per-tenant `<name>-services` and `<name>-deployments` ApplicationSets.
+- That chart creates the tenant's `<name>-services` ApplicationSet, and a
+  `<name>-deployments` one when `deploymentRepo.url` is set. The platform tenant
+  has no deployments repo, so it has only `platform-services`.
+
+The two sets are split by who owns the source, not by domain: `services` is what
+the platform runs for a tenant, `deployments` is what the tenant runs for itself
+([ADR-0036](adr/0036-applicationsets-follow-tenant-and-source-repo.md)).
+
+Two Applications belong to no set: `bootstrap`, the root that `platformctl`
+applies, and `platform-crds`, which `bootstrap` owns.
+
+`syncWave` in either list is written onto the Application but does not make one
+Application wait for another. An Application that starts too early is retried a
+few times, then waits for a new revision or a manual sync.
 
 ### `extraSourceRepos` and multi-source Apps
 
-When a tenant's ArgoCD AppProject must reference more than one source
-repo (e.g. tenant renders a chart or raw manifests from this repo and
-also needs its private deployment manifests from `<tenant>/deployments`),
-declare additional repos in `tenant.yaml`:
+The tenant's AppProject already allows this repo, `deploymentRepo.url` and the
+`repo` of every entry under `services`. Declare a repo in `tenant.yaml` only if
+an Application needs one beyond those:
 
 ```yaml
 project:
   extraSourceRepos:
-    - https://github.com/jdwlabs/platform.git
+    - https://charts.example.com
 ```
 
-Failure to set this causes ArgoCD to reject the Application with "repo
-not permitted" errors.
+ArgoCD rejects an Application whose source is not allowed with "repo not
+permitted" errors.
 
 ### Services Deployment
-Services use versioned Helm charts from the repository:
+Entries under `services` in `tenant.yaml`. Each is one of three kinds:
+
+| Kind | Fields | Source |
+|---|---|---|
+| Remote chart | `chart`, `repo`, `revision` | a Helm repository |
+| Chart in this repo | `chartPath`, `repo`, `revision` | `helm-charts/<chart>` |
+| Raw manifests | `rawManifests: true` | only `tenants/<tenant>/services/<name>/postInstall/` |
+
+The two chart kinds read `tenants/<tenant>/services/<name>/values.yaml`, and add
+`postInstall/` when `postInstall: true`:
+
 ```yaml
-# tenants/jdwlabs/tenant.yaml
+# tenants/platform/tenant.yaml
 services:
-  - name: arc-runner-set-jdwlabs
-    chart: gha-runner-scale-set
-    repo: ghcr.io/actions/actions-runner-controller-charts
-    revision: 0.14.1
+  - name: metrics-server
+    chart: metrics-server
+    repo: https://kubernetes-sigs.github.io/metrics-server/
+    revision: 3.14.0
+    namespace: metrics-server
+    postInstall: false
+    syncWave: 2
+```
+
+### Deployments ApplicationSet
+Reads every `argocd/<env>/config.yaml` in the tenant's deployments repo and
+creates one Application, `<tenant>-<name>`, per entry:
+
+```yaml
+# argocd/non/config.yaml
+apps:
+  - name: usersrole-non
+    namespace: jdwlabs-non       # a namespace the tenant owns
+    chartPath: charts/usersrole  # in the deployments repo
+    syncWave: "1"
+    valueFiles:                  # relative to chartPath
+      - values.yaml
+      - values-non.yaml
 ```
 
 ## Traffic Routing
