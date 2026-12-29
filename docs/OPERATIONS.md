@@ -761,12 +761,36 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 
 More than 20 sign-ins refused (`401` or `429`) on `/auth/authenticate` in
 `jdwlabs-prd` within an hour. Normal is a handful a day at most; one person
-mistyping does not get near 20. It goes to Discord only.
+mistyping does not get near 20. It goes to Discord only, as do the two alerts
+below, which read `sign_in_refusals_total` from the services themselves:
+
+- `JdwlabsPasswordRefusalsSteady`: more than 15 counted tries on one surface
+  (`sign_in`, or `current_password` for the check before a password change)
+  within two hours. After the alert above has fired it stays quiet about sign-in
+  for up to three hours, so look at the graph once more before calling it over.
+- `JdwlabsPasswordChecksBusy`: more than 10 checks turned away as `busy` within
+  10 minutes while enforcing. A replica is at its cap, so other people may be
+  unable to sign in even with the right password.
+
+The services have a per-account limit with a mode: `off`, `report` (the default)
+or `enforce`, set by `UR_SIGN_IN_LIMIT_MODE` (`usersrole`) and
+`ID_SIGN_IN_LIMIT_MODE` (`identity-service`). The counter's `reason` reads
+differently by its `mode` label:
+
+| `reason` | `mode="enforce"` | `mode="report"` |
+|---|---|---|
+| `wrong_password` | a password was checked and was wrong | the same |
+| `waiting` | refused unchecked, the account is in a pause | would have been refused; the check ran and was answered as usual, right or wrong |
+| `busy` | refused unchecked, the replica is at its cap | would have been refused; the check ran |
+
+With the mode `off`, or on a release without the limit, nothing is counted and
+these two alerts cannot fire.
 
 Look, without reading any logs, at this graphed over the last two hours:
 
 ```
 sum by (job, pod, status) (http_server_requests_seconds_count{namespace="jdwlabs-prd", uri="/auth/authenticate"})
+sum by (job, pod, surface, reason, mode) (sign_in_refusals_total{namespace="jdwlabs-prd"})
 ```
 
 These are plain counts since each container started, so even a pod's first
@@ -774,7 +798,19 @@ request shows. A count that drops means a restart, not that anything stopped.
 
 - `401` and `429` flat for the last few minutes: it has stopped. Note the time and size.
 - Still climbing with no new `200`: someone is guessing and not getting in.
-  Nothing limits the rate yet, so keep watching.
+  Keep watching. Only `mode="enforce"` slows them, per account and per replica;
+  `report`, `off` and older releases refuse nothing.
+- `surface="current_password"`: these are not in the request counts above.
+  Someone who is already signed in is guessing that account's password, so the
+  session may be stolen. Find `actorUserId` on the "credential change was
+  checked" lines of the `usersrole` or `identity-service` log and reset that
+  account.
+- `busy` climbing with `mode="enforce"` and real people cannot sign in: switch
+  the limit off by setting both variables to `"off"` (keep the quotes, YAML reads a
+  bare `off` as false) in the production values in `jdwlabs/deployments`. The
+  restart also clears the pauses. This removes the protection and the two
+  alerts above, so keep watching the request counts and set it back once it is
+  over.
 - A `200` that rose or first appeared during or after the burst, even if the
   refusals have stopped: a guess may have worked. Find the targeted account in
   the `usersrole` log (or `identity-service`, once it serves sign-in) and reset

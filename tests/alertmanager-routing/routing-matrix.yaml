@@ -368,6 +368,22 @@ cases:
       namespace: jdwlabs-prd
     receivers: ['discord']
 
+  - name: steady password refusals reaches the chat channel and not the agent
+    labels:
+      alertname: JdwlabsPasswordRefusalsSteady
+      severity: info
+      tenant: jdwlabs
+      namespace: jdwlabs-prd
+    receivers: ['discord']
+
+  - name: busy password checks reaches the chat channel and not the agent
+    labels:
+      alertname: JdwlabsPasswordChecksBusy
+      severity: info
+      tenant: jdwlabs
+      namespace: jdwlabs-prd
+    receivers: ['discord']
+
   - name: dotablaze-tech info reaches the tenant route only
     labels:
       alertname: DotablazeTechDeploymentUpdated
