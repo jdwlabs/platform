@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Evaluates the Loki alert rules in a throwaway Loki: LiteLLM against gateway
-# log lines, Vault against synthetic histories. Each LiteLLM fixture is one failure shape, so it checks which notices a
+# log lines, Vault against synthetic histories, truenas-csi against driver lines. Each LiteLLM fixture is one failure shape, so it checks which notices a
 # single failed request raises. All but the hand-written near misses were
 # captured from the deployed LiteLLM version against a mock provider.
 set -euo pipefail
@@ -16,3 +16,4 @@ trap 'docker rm -f "$container" >/dev/null' EXIT
 base="http://$(docker port "$container" 3100/tcp)"
 python3 "$HERE/check.py" "$base"
 python3 "$HERE/check_vault.py" "$base"
+python3 "$HERE/check_truenas_csi.py" "$base"

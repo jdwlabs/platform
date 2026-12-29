@@ -1,0 +1,35 @@
+# The driver exports no login metric, so its own log lines are the only signal.
+# See rules-node-kernel.yaml for how rule files reach the ruler.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-truenas-csi
+  namespace: monitoring
+  labels:
+    loki_rule: "true"
+data:
+  truenas-csi.yaml: |
+    groups:
+      - name: truenas-csi-login
+        interval: 1m
+        rules:
+          # One refused login fires, with no wait: each pod retries after 1s,
+          # doubling to 60s, with no attempt limit, so no threshold would get
+          # ahead of the NAS invalidating the key. The window outlasts the
+          # 5m crash-loop backoff of a pod refused at startup.
+          - alert: TrueNASCSILoginRejected
+            expr: |
+              sum(count_over_time({namespace="truenas-csi", container=~"csi-controller|csi-node"} |~ `\] "TrueNAS authentication (rejected|error)"` [10m])) > 0
+            labels:
+              severity: critical
+            annotations:
+              summary: "TrueNAS refused a truenas-csi login: stop the driver"
+              description: >-
+                Stop both truenas-csi workloads now (Deployment truenas-csi-controller and DaemonSet
+                truenas-csi-node): every pod retries the same API key without limit, and repeated failures
+                make TrueNAS invalidate it. ArgoCD reverts a scale-down, so run:
+                kubectl -n truenas-csi create quota stop-logins --hard=pods=0 --dry-run=client -o yaml
+                | kubectl apply -f - && kubectl -n truenas-csi delete pods --all
+                (mounted volumes keep serving), then follow the runbook. This alert resolves once the driver is
+                stopped; that does not mean the key works again.
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
