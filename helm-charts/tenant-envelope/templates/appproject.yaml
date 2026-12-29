@@ -80,4 +80,10 @@ spec:
       kind: NetworkPolicy
     - group: cilium.io
       kind: CiliumNetworkPolicy
+    # Snippets are raw NGINX configuration, up to the main context that every
+    # route shares, so the platform alone manages them.
+    - group: gateway.nginx.org
+      kind: SnippetsPolicy
+    - group: gateway.nginx.org
+      kind: SnippetsFilter
   {{- end }}

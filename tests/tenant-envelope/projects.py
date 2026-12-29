@@ -94,6 +94,18 @@ def check_runner_switches() -> None:
           "jdwlabs-runners" in destinations(render(tenant)[("AppProject", "tenant-jdwlabs")]), True)
 
 
+def check_gateway_kinds(name: str, tenant: dict, rendered: dict) -> None:
+    snippets = {("gateway.nginx.org", "SnippetsPolicy"), ("gateway.nginx.org", "SnippetsFilter")}
+    elevated = (tenant.get("project") or {}).get("elevated")
+    for (kind, project), spec in rendered.items():
+        if kind != "AppProject":
+            continue
+        admitted = kinds(spec["namespaceResourceWhitelist"])
+        if ("*", "*") in admitted:
+            admitted = snippets - kinds(spec.get("namespaceResourceBlacklist") or [])
+        check(f"{name}: {project} snippet kinds", admitted & snippets, snippets if elevated else set())
+
+
 tenants = sorted((root / "tenants").glob("*/tenant.yaml"))
 for path in tenants:
     tenant = yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -102,6 +114,7 @@ for path in tenants:
     elevated = (tenant.get("project") or {}).get("elevated")
     split = bool(tenant.get("services")) and not elevated
     print(f"{name}: projects")
+    check_gateway_kinds(name, tenant, rendered)
     check(f"{name}: services project rendered", ("AppProject", f"tenant-{name}-services") in rendered, split)
     if tenant.get("services"):
         check(f"{name}: services set project",
