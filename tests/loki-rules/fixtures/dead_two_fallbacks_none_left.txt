@@ -1,0 +1,8 @@
+litellm_attempt_failed status=500 model_group=pr-reviewer
+litellm_fallback_failed status=404 model_group=pr-reviewer-fb1
+litellm_fallback_failed status=410 model_group=pr-reviewer-fb2
+19:06:03 - LiteLLM Router:ERROR: router.py:8545 - litellm.router.py::async_function_with_fallbacks() - Error occurred while trying to do fallbacks - litellm.APIError: APIError: Nvidia_nimException - Error code: 410 - {'status': 410, 'title': 'Gone', 'detail': "The model 'vendor/old-model' has reached its end of life on 2026-01-01 and is no longer available."}
+19:06:03 - LiteLLM Router:ERROR: router.py:8545 - litellm.router.py::async_function_with_fallbacks() - Error occurred while trying to do fallbacks - litellm.APIError: APIError: Nvidia_nimException - Error code: 410 - {'status': 410, 'title': 'Gone', 'detail': "The model 'vendor/old-model' has reached its end of life on 2026-01-01 and is no longer available."}
+19:06:03 - LiteLLM Proxy:ERROR: common_request_processing.py:1988 - litellm.proxy.proxy_server._handle_llm_api_exception(): Exception occured - litellm_call_id=342e8589-5c4e-412d-91d5-72beb92bef46 - litellm.InternalServerError: InternalServerError: Nvidia_nimException - boom
+openai.InternalServerError: Error code: 500 - {'error': {'message': 'boom', 'code': 500}}
+INFO:     127.0.0.1:43110 - "POST /v1/chat/completions HTTP/1.1" 500 Internal Server Error

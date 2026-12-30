@@ -1,0 +1,3 @@
+litellm_attempt_failed status=404 model_group=sre-investigator
+litellm_fallback_failed status=410 model_group=sre-investigator-fb1
+INFO:     127.0.0.1:52776 - "POST /v1/chat/completions HTTP/1.1" 200 OK

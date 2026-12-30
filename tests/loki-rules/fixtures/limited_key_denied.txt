@@ -1,0 +1,6 @@
+19:13:53 - LiteLLM Proxy:ERROR: auth_exception_handler.py:208 - litellm.proxy.proxy_server.user_api_key_auth(): Exception occured - The requested model 'sre-investigator' is not available for this API key, or the model name is invalid. Check the models available to you and try again.
+litellm_attempt_failed status=none model_group=sre-investigator
+INFO:     127.0.0.1:35314 - "POST /v1/chat/completions HTTP/1.1" 403 Forbidden
+19:13:53 - LiteLLM Proxy:ERROR: auth_exception_handler.py:208 - litellm.proxy.proxy_server.user_api_key_auth(): Exception occured - The requested model 'pr-reviewer-fb1' is not available for this API key, or the model name is invalid. Check the models available to you and try again.
+litellm_attempt_failed status=none model_group=pr-reviewer-fb1
+INFO:     127.0.0.1:35324 - "POST /v1/chat/completions HTTP/1.1" 403 Forbidden

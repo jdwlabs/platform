@@ -4,3 +4,7 @@ litellm_attempt_failed status=404 model_group=pr-reviewer and then some
 litellm_attempt_failed status=410 model_group=invalid
 litellm_attempt_failed status=none model_group=pr-reviewer
 litellm_attempt_failed status=4040 model_group=pr-reviewer
+{"prompt": "why did litellm_fallback_failed status=410 model_group=pr-reviewer-fb1 fire?"}
+litellm_fallback_failed status=404 model_group=pr-reviewer-fb1 and then some
+litellm_fallback_failed status=410 model_group=invalid
+litellm_fallback_failed status=429 model_group=pr-reviewer-fb1
