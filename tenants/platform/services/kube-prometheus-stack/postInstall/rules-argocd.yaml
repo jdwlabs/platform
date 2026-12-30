@@ -25,6 +25,18 @@ spec:
             summary: "ArgoCD app {{ $labels.name }} is {{ $labels.health_status }}"
             description: "Application {{ $labels.name }} has been unhealthy for more than 10 minutes."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+        # A deletion that waits for confirmation reports Synced until a failed
+        # render turns it Unknown, so this keys on the deletion itself, and
+        # aggregates so that status change does not restart the 15 minutes.
+        - alert: ArgoCDDeletionWaiting
+          expr: max by (name) (argocd_app_info{operation="delete"}) == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "ArgoCD app {{ $labels.name }} has been deleting for 15 minutes"
+            description: "It is waiting for a confirmation or stuck. Check what it would delete before confirming."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
         - alert: ArgoCDSyncFailing
           expr: increase(argocd_app_sync_total{phase!="Succeeded"}[15m]) > 3
           for: 5m

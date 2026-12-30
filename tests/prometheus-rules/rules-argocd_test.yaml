@@ -143,3 +143,49 @@ tests:
       - {eval_time: 70m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
       - {eval_time: 85m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
       - {eval_time: 100m, alertname: ArgoCDAppSetLostApplications, exp_alerts: []}
+
+  # A waiting deletion can stay Synced and Healthy, unseen by other rules.
+  - name: a deletion still pending after 15 minutes fires
+    interval: 1m
+    input_series:
+      - series: argocd_app_info{name="governance-demo", sync_status="Synced", health_status="Healthy", operation="delete"}
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ArgoCDDeletionWaiting
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: ArgoCDDeletionWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, name: governance-demo}
+            exp_annotations:
+              summary: "ArgoCD app governance-demo has been deleting for 15 minutes"
+              description: "It is waiting for a confirmation or stuck. Check what it would delete before confirming."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - name: a status change while deleting does not restart the 15 minutes
+    interval: 1m
+    input_series:
+      - series: argocd_app_info{name="governance-demo", sync_status="Synced", operation="delete"}
+        values: "1x9 stale"
+      - series: argocd_app_info{name="governance-demo", sync_status="Unknown", operation="delete"}
+        values: "_x10 1x20"
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: ArgoCDDeletionWaiting
+        exp_alerts:
+          - exp_labels: {severity: warning, name: governance-demo}
+            exp_annotations:
+              summary: "ArgoCD app governance-demo has been deleting for 15 minutes"
+              description: "It is waiting for a confirmation or stuck. Check what it would delete before confirming."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - name: an application that is only syncing is silent
+    interval: 1m
+    input_series:
+      - series: argocd_app_info{name="governance-demo", sync_status="Synced", health_status="Healthy", operation="sync"}
+        values: "1x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ArgoCDDeletionWaiting
+        exp_alerts: []
