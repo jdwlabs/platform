@@ -1,0 +1,84 @@
+# Unit tests for a Proxmox host that runs out of memory.
+rule_files:
+  - rules/platform-stability-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: one kill pages at once
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0x9 1x40'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HypervisorOOMKill
+        exp_alerts:
+          - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
+            exp_annotations:
+              summary: "Proxmox host pve5 killed a process for lack of memory"
+              description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: an old kill clears after a quarter of an hour
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0x9 1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: HypervisorOOMKill
+        exp_alerts: []
+
+  - interval: 1m
+    name: kills from before the exporter was first read are silent
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '3x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HypervisorOOMKill
+        exp_alerts: []
+
+  - interval: 1m
+    name: a reboot sets the counter back and is silent
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '3x9 0x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HypervisorOOMKill
+        exp_alerts: []
+
+  - interval: 1m
+    name: lasting pressure warns
+    input_series:
+      - series: 'node_pressure_memory_waiting_seconds_total{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0+12x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HypervisorMemoryPressure
+        exp_alerts:
+          - exp_labels: {severity: warning, job: pve-node, host: pve5, instance: "h:9100"}
+            exp_annotations:
+              summary: "Proxmox host pve5 is short of memory"
+              description: "Work on pve5 spends 20% of the time waiting for memory. Guests are slow, and one may be killed next."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: the highest pressure in normal use is silent
+    input_series:
+      - series: 'node_pressure_memory_waiting_seconds_total{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0+0.16x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: HypervisorMemoryPressure
+        exp_alerts: []
+
+  - interval: 1m
+    name: a short burst is silent
+    input_series:
+      - series: 'node_pressure_memory_waiting_seconds_total{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0x9 12 24 24x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: HypervisorMemoryPressure
+        exp_alerts: []
