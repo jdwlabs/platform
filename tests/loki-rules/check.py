@@ -12,33 +12,29 @@ import yaml
 HERE = pathlib.Path(__file__).resolve().parent
 RULES = HERE.parents[1] / "tenants/platform/services/loki/postInstall/rules-litellm.yaml"
 
-RETIRED = ("LiteLLMModelRetired", "vendor/old-model")
+def gone(*groups):
+    return {("LiteLLMModelGone", group) for group in groups}
 
 
-def not_found(group):
-    return ("LiteLLMModelNotFound", group)
+SRE_FALLBACKS = ["sre-investigator-fb1", "sre-investigator-fb2", "sre-investigator-local"]
+PR_FALLBACKS = ["pr-reviewer-fb1", "pr-reviewer-fb2"]
 
-
-def primary(group):
-    return ("LiteLLMPrimaryModelGone", group)
-
-
+# One notice for each dead model, and none for any other failure.
 EXPECTED = {
-    "dead_primary_404": {primary("a404")},
-    "dead_primary_410": {primary("a410")},
-    "dead_primary_404_other_provider": {primary("o404")},
-    "dead_first_fallback_404": {not_found("b404-fb1")},
-    "dead_first_fallback_410": {RETIRED},
-    "dead_last_fallback_404": {not_found("d404-fb1")},
-    "dead_last_fallback_410": {RETIRED},
-    # Three dead models, three names; none of them twice.
-    "all_dead_404": {not_found("c404"), not_found("c404-fb1"), not_found("c404-fb2")},
-    "all_dead_410": {RETIRED},
-    "all_dead_410_stream": {RETIRED},
-    "all_dead_404_other_provider": {primary("x404")},
-    "all_dead_410_other_provider": {primary("x410")},
-    "broken_primary_500": set(),
+    "dead_primary_404": gone("sre-investigator"),
+    "dead_primary_410": gone("pr-reviewer"),
+    "dead_primary_twice": gone("pr-reviewer"),
+    "dead_first_fallback_404": gone("pr-reviewer-fb1"),
+    "dead_first_fallback_410": gone("sre-investigator-fb1"),
+    "dead_two_fallbacks": gone(*SRE_FALLBACKS[:2]),
+    "dead_two_fallbacks_none_left": gone(*PR_FALLBACKS),
+    "all_dead_404": gone("sre-investigator", *SRE_FALLBACKS),
+    "all_dead_410": gone("pr-reviewer", *PR_FALLBACKS),
+    "dead_fallback_messages": gone("pr-reviewer-fb1"),
+    "limited_key_dead": gone("sre-investigator", "sre-investigator-fb1"),
+    "limited_key_denied": set(),
     "rate_limited_primary": set(),
+    "rate_limited_fallback": set(),
     "unknown_model": set(),
     "lines_that_must_not_match": set(),
 }
@@ -84,7 +80,7 @@ def main(base):
             result = json.loads(call(base, "/loki/api/v1/query?" + query, name))["data"]["result"]
             for series in result:
                 labels = series["metric"]
-                raised.add((rule["alert"], labels.get("model_group") or labels.get("model")))
+                raised.add((rule["alert"], labels.get("model_group")))
 
         ok = raised == expected
         failed |= not ok

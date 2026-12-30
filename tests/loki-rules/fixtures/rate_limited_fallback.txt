@@ -1,0 +1,2 @@
+litellm_attempt_failed status=500 model_group=pr-reviewer
+INFO:     127.0.0.1:54112 - "POST /v1/chat/completions HTTP/1.1" 200 OK
