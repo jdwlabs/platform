@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for the line LiteLLM's callback prints for a failed model attempt.
+"""Tests for the lines LiteLLM's callback prints for failed model attempts.
 
-Loki alert rules read this line, and it is printed for requests carrying
+Loki alert rules read these lines, and they are printed for requests carrying
 prompts and keys, so both its exact shape and what it leaves out matter.
 The source is extracted from the ConfigMap, as in the guardrail's tests.
 """
@@ -160,6 +160,59 @@ class TestNeverRaises(AttemptLogHarness):
             None,
         ):
             await self.printed(kwargs)
+
+
+class FallbackHarness(AttemptLogHarness):
+    async def fallback(self, status=404, model_group="pr-reviewer-fb1", depth=1, request=None):
+        if request is None:
+            request = {
+                "model": "vendor/model",
+                "messages": [{"role": "user", "content": FAKE_PROMPT}],
+                "metadata": {"model_group": model_group, "user_api_key": FAKE_KEY},
+            }
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            await self.module["guardrail_instance"].async_post_call_failure_deployment_hook(
+                request, ProviderError(status), None, fallback_depth=depth
+            )
+        return out.getvalue()
+
+
+class TestFallbackLine(FallbackHarness):
+    async def test_a_gone_fallback_is_named(self):
+        for status in (404, 410):
+            for depth in (1, 3):
+                self.assertEqual(
+                    await self.fallback(status, depth=depth),
+                    f"litellm_fallback_failed status={status} model_group=pr-reviewer-fb1\n",
+                )
+
+    async def test_the_first_model_tried_is_left_to_the_attempt_line(self):
+        for depth in (None, 0):
+            self.assertEqual(await self.fallback(depth=depth), "", depth)
+
+    async def test_other_failures_add_no_lines(self):
+        for status in (None, 400, 401, 403, 429, 500, 503):
+            self.assertEqual(await self.fallback(status), "", status)
+
+    async def test_route_name_under_litellm_metadata(self):
+        request = {"litellm_metadata": {"model_group": "pr-reviewer-fb1"}}
+        self.assertEqual(
+            await self.fallback(request=request),
+            "litellm_fallback_failed status=404 model_group=pr-reviewer-fb1\n",
+        )
+
+    async def test_hostile_model_names(self):
+        for name in ("a\nforged", "a b", "x" * 65, None, {"dict": FAKE_PROMPT}):
+            self.assertEqual(
+                await self.fallback(410, name),
+                "litellm_fallback_failed status=410 model_group=invalid\n",
+                repr(name),
+            )
+
+    async def test_malformed_input(self):
+        for request in ({"metadata": "text"}, "text"):
+            self.assertEqual(await self.fallback(request=request), "")
 
 
 if __name__ == "__main__":

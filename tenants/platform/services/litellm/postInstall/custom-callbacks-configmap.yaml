@@ -114,6 +114,28 @@ data:
     SAFE_MODEL_GROUP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}")
 
 
+    def _route_name(params):
+        # The router writes the route name under "metadata" for chat
+        # completions and only under "litellm_metadata" for /v1/messages. In
+        # that order, because a chat caller can send a "litellm_metadata" of
+        # its own.
+        model_group = (params.get("metadata") or {}).get("model_group")
+        if model_group is None:
+            model_group = (params.get("litellm_metadata") or {}).get("model_group")
+        return model_group
+
+
+    def _status(exception):
+        status = getattr(exception, "status_code", None)
+        return int(status) if isinstance(status, int) and 100 <= status <= 599 else "none"
+
+
+    def _print_failed(kind, status, model_group):
+        if not (isinstance(model_group, str) and SAFE_MODEL_GROUP.fullmatch(model_group)):
+            model_group = "invalid"
+        print(f"litellm_{kind}_failed status={status} model_group={model_group}", flush=True)
+
+
     class MaxTokensCeilingGuardrail(CustomLogger):
         async def async_pre_call_hook(
             self,
@@ -223,39 +245,46 @@ data:
 
         # LiteLLM logs nothing about a failed attempt that a fallback rescues,
         # so this line is the only trace of a dead primary. Only a request's
-        # first failed attempt is printed: retries and fallbacks add no lines,
-        # which also bounds the volume during an outage. Nothing from the request or the error
-        # text may be printed here.
+        # first failed attempt is printed: retries add no lines, which also
+        # bounds the volume during an outage, and failed fallbacks have their
+        # own line below. Nothing from the request or the error text may be
+        # printed here.
         async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
             try:
                 if kwargs.get(ATTEMPT_LOGGED):
                     return
-                params = kwargs.get("litellm_params") or {}
-                # The router writes the route name under "metadata" for chat
-                # completions and only under "litellm_metadata" for
-                # /v1/messages. In that order, because a chat caller can send a
-                # "litellm_metadata" of its own.
-                model_group = (params.get("metadata") or {}).get("model_group")
-                if model_group is None:
-                    model_group = (params.get("litellm_metadata") or {}).get("model_group")
+                model_group = _route_name(kwargs.get("litellm_params") or {})
                 if model_group is None:
                     # Refused before routing, such as an unknown model name. One
                     # carrying its own model_group does print, with status 400.
                     return
-                if not (isinstance(model_group, str) and SAFE_MODEL_GROUP.fullmatch(model_group)):
-                    model_group = "invalid"
                 kwargs[ATTEMPT_LOGGED] = True
                 exception = kwargs.get("exception")
                 # A primary cooling down was not called, and the name here is
-                # already the fallback's. Matched by class name so that a LiteLLM
-                # upgrade that moves it cannot stop the gateway from starting.
+                # already the fallback's. Matched by class name so that a
+                # LiteLLM upgrade that moves it cannot stop the gateway from
+                # starting.
                 if type(exception).__name__ == "RouterRateLimitError":
                     return
-                status = getattr(exception, "status_code", None)
-                status = int(status) if isinstance(status, int) and 100 <= status <= 599 else "none"
-                print(f"litellm_attempt_failed status={status} model_group={model_group}", flush=True)
+                _print_failed("attempt", _status(exception), model_group)
             except Exception:
                 # Logging must never change the outcome of a request.
+                return
+
+        # A dead fallback that a later one covers leaves no other trace: the
+        # line above is printed once a request, and LiteLLM's fallback failure
+        # hook is skipped because a failed fallback's own hop carries on down
+        # the chain and reports the later success as its own. This hook runs
+        # for every attempt, so only a gone model is printed, which keeps an
+        # outage from adding lines.
+        async def async_post_call_failure_deployment_hook(
+            self, request_data, exception, call_type, fallback_depth=None
+        ):
+            try:
+                status = _status(exception)
+                if fallback_depth and status in (404, 410):
+                    _print_failed("fallback", status, _route_name(request_data))
+            except Exception:
                 return
 
 
