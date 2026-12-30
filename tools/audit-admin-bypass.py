@@ -163,6 +163,7 @@ import itertools
 import re
 import subprocess
 import sys
+import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
@@ -192,13 +193,20 @@ CODEOWNERS_LOCATIONS = (".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS")
 # as failures would flag every docs-only merge.
 SATISFYING_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
 
-# gh pr list's --limit is capped well under gh's own max: requesting the
-# nested commits.authors connection multiplies node cost per PR, and that
-# query blows GitHub's 500k-node budget past roughly 200 PRs with commit
-# data attached. Fetching commits per-PR afterward (see merged_prs_since)
-# sidesteps that entirely, so this limit only bounds the PR *list* itself —
-# confirmed safe at 100 with no commits field requested.
-LIST_LIMIT = 100
+# GitHub's search returns at most 1000 results however they are paged. The
+# commits are fetched per PR afterwards (see merged_prs_since): requesting them
+# here multiplies the node cost and blows GitHub's 500k-node budget past roughly
+# 200 PRs.
+LIST_LIMIT = 1000
+
+# Every call here only reads, so repeating one is safe. A client error (4xx) is
+# an answer and is not repeated.
+RETRY_DELAYS_S = (5, 20, 60)
+TRANSIENT = re.compile(
+    r"HTTP 5\d\d|status code: 5\d\d|timeout|timed out|connection re(set|fused)|"
+    r"\bEOF\b|TLS handshake|no such host|temporary failure",
+    re.IGNORECASE,
+)
 
 
 class ToolError(Exception):
@@ -207,7 +215,15 @@ class ToolError(Exception):
 
 def gh_json(args: list[str], missing_ok: bool = False) -> object:
     """Run gh and parse its JSON. With `missing_ok`, a 404 returns None."""
-    result = subprocess.run(["gh", *args], capture_output=True, text=True)
+    for delay in (*RETRY_DELAYS_S, None):
+        result = subprocess.run(["gh", *args], capture_output=True, text=True)
+        if result.returncode == 0 or delay is None or not TRANSIENT.search(result.stderr):
+            break
+        print(
+            f"retrying in {delay}s: gh {args[0]} failed: {result.stderr.strip()[:200]}",
+            file=sys.stderr,
+        )
+        time.sleep(delay)
     if result.returncode != 0:
         if missing_ok and "(HTTP 404)" in result.stderr:
             return None
@@ -645,11 +661,10 @@ def merged_prs_since(
             "number,title,url,mergedAt,reviewDecision,baseRefName,headRefOid,author",
         ]
     )
-    if len(prs) == LIST_LIMIT:
-        print(
-            f"WARNING: {repo} hit the {LIST_LIMIT}-PR fetch cap for this "
-            f"window — counts are a lower bound; narrow --since to trust them",
-            file=sys.stderr,
+    if len(prs) >= LIST_LIMIT:
+        raise ToolError(
+            f"{repo} has {LIST_LIMIT} or more merged PRs in this window, so some "
+            f"were not read; narrow --since"
         )
     prs = [pr for pr in prs if pr["baseRefName"] == ref.removeprefix("refs/heads/")]
 

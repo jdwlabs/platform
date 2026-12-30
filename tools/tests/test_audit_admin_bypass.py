@@ -7,6 +7,7 @@ Run with:
 import contextlib
 import importlib.util
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -540,6 +541,85 @@ class VerdictTests(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     code = audit.main(["--repo", "platform", "--holds", str(holds)])
         self.assertEqual(code, 2)
+
+
+class GhJsonTests(unittest.TestCase):
+    """What a daily audit does when GitHub fails for a moment, or for longer."""
+
+    def _call(self, *outcomes, **kwargs):
+        runs = [
+            subprocess.CompletedProcess([], code, stdout=out, stderr=err)
+            for code, out, err in outcomes
+        ]
+        with unittest.mock.patch.object(audit.subprocess, "run", side_effect=runs) as run:
+            with unittest.mock.patch.object(audit.time, "sleep"):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    try:
+                        return audit.gh_json(["pr", "list"], **kwargs), run.call_count
+                    except audit.ToolError as exc:
+                        return exc, run.call_count
+
+    BAD_GATEWAY = (1, "", "HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)")
+
+    def test_a_passing_server_or_network_error_is_retried(self):
+        for error in (
+            self.BAD_GATEWAY,
+            (1, "", "non-200 OK status code: 504 Gateway Timeout"),
+            (1, "", 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout'),
+            (1, "", "read tcp 10.0.0.1:1->140.82.0.1:443: read: connection reset by peer"),
+        ):
+            with self.subTest(error=error[2]):
+                self.assertEqual(self._call(error, error, (0, "[1]", "")), ([1], 3))
+
+    def test_a_lasting_error_still_ends_without_a_verdict(self):
+        result, calls = self._call(*[self.BAD_GATEWAY] * 4)
+        self.assertIsInstance(result, audit.ToolError)
+        self.assertEqual(calls, 4)
+
+    def test_a_client_error_is_an_answer_and_is_not_repeated(self):
+        for error in ("gh: Not Found (HTTP 404)", "HTTP 403: Resource not accessible by integration"):
+            with self.subTest(error=error):
+                result, calls = self._call((1, "", error))
+                self.assertIsInstance(result, audit.ToolError)
+                self.assertEqual(calls, 1)
+        self.assertEqual(self._call((1, "", "gh: Not Found (HTTP 404)"), missing_ok=True), (None, 1))
+
+
+class BusyWindowTests(unittest.TestCase):
+    def test_the_list_asks_for_everything_search_can_return(self):
+        seen = []
+        gh = _fake_gh([PEER])
+
+        def record(args, **kwargs):
+            seen.append(args)
+            return gh(args)
+
+        _run_main(record, "holds: []\n")
+        listing = next(args for args in seen if args[:2] == ["pr", "list"])
+        self.assertEqual(listing[listing.index("--limit") + 1], "1000")
+
+    def test_a_bypass_behind_the_first_hundred_is_reported(self):
+        prs = [PEER] + [_pr_fixture(400 + n, "2026-08-19T10:00:00Z", GREEN) for n in range(120)]
+        prs.append(_pr_fixture(999, "2026-08-19T11:00:00Z", {**GREEN, "go-lint": "failure"}))
+        gh = _fake_gh(prs)
+
+        def limited(args, **kwargs):
+            answer = gh(args)
+            return answer[: int(args[args.index("--limit") + 1])] if args[:2] == ["pr", "list"] else answer
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            code, out = _run_main(limited, "holds: []\n")
+        self.assertEqual(code, 1)
+        self.assertIn("platform#999", out)
+
+    def test_a_window_that_cannot_be_read_in_full_gives_no_verdict(self):
+        with unittest.mock.patch.object(audit, "LIST_LIMIT", 2):
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                code, _ = _run_main(
+                    _fake_gh([PEER, _pr_fixture(301, "2026-08-19T10:00:00Z", GREEN)]), "holds: []\n"
+                )
+        self.assertEqual(code, 2)
+        self.assertIn("were not read", err.getvalue())
 
 
 
