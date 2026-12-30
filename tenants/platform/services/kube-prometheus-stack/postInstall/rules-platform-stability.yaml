@@ -113,9 +113,14 @@ spec:
     - name: hypervisor-out-of-memory
       rules:
         # The counter is per host and covers everything on it. The largest
-        # processes are the guest VMs, so they are the likely victims.
+        # processes are the guest VMs, so they are the likely victims. One of
+        # them runs Prometheus: after such a kill the first reading comes once it
+        # is back, so the count is also compared with the last one from before.
         - alert: HypervisorOOMKill
-          expr: increase(node_vmstat_oom_kill{job="pve-node"}[15m]) > 0
+          expr: |
+            increase(node_vmstat_oom_kill{job="pve-node"}[15m]) > 0
+            or node_vmstat_oom_kill{job="pve-node"}
+              > last_over_time(node_vmstat_oom_kill{job="pve-node"}[7d] offset 15m)
           labels:
             severity: critical
           annotations:

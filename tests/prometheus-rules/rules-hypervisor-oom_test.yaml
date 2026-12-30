@@ -19,6 +19,46 @@ tests:
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
   - interval: 1m
+    name: a kill that also stops Prometheus for hours pages once it is back
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0x9 _x120 1x40'
+    alert_rule_test:
+      - eval_time: 131m
+        alertname: HypervisorOOMKill
+        exp_alerts:
+          - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
+            exp_annotations:
+              summary: "Proxmox host pve5 killed a process for lack of memory"
+              description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: a kill that also stops Prometheus for hours clears again
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '0x9 _x120 1x40'
+    alert_rule_test:
+      - eval_time: 160m
+        alertname: HypervisorOOMKill
+        exp_alerts: []
+
+  - interval: 1m
+    name: a kill right after a reboot pages
+    input_series:
+      - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
+        values: '3x9 0x3 1x40'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: HypervisorOOMKill
+        exp_alerts:
+          - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
+            exp_annotations:
+              summary: "Proxmox host pve5 killed a process for lack of memory"
+              description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
     name: an old kill clears after a quarter of an hour
     input_series:
       - series: 'node_vmstat_oom_kill{job="pve-node",host="pve5",instance="h:9100"}'
