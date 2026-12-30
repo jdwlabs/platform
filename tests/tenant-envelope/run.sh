@@ -239,6 +239,77 @@ for tenant_file in sorted(root.glob("tenants/*/tenant.yaml")):
             fail(f"{tenant}/{name}: not enforcing, but the allow-all pair is incomplete")
     print(f"  [ok] {tenant}: {len(policies)} policies across {len(values.get('namespaces') or [])} namespace(s)")
 
+# --- what deletes workloads is only deleted on request ------------------------
+
+# The network fixtures above define no deploymentRepo for every tenant, so this
+# one renders both sets whatever the tenants happen to declare.
+CONFIRM = {"Prune=confirm", "Delete=confirm"}
+fixture = work / "confirm.yaml"
+fixture.write_text(yaml.safe_dump({
+    "name": "fixture",
+    "deploymentRepo": {"url": "https://example.invalid/deployments.git"},
+    "namespaces": [{"name": f"fixture-{tier}", "quotaTier": tier} for tier in ("small", "platform")]
+    + [{"name": "fixture-ci", "quotaTier": "ci", "arc": True}],
+    "services": [{"name": "x", "namespace": "fixture-small", "syncWave": 0}],
+}))
+
+
+def sync_options(obj: dict) -> set[str]:
+    annotations = obj["metadata"].get("annotations") or {}
+    raw = annotations.get("argocd.argoproj.io/sync-options", "")
+    return {o.strip() for o in raw.split(",") if o.strip()}
+
+
+guarded: list[dict] = []
+for values in (fixture, *sorted(root.glob("tenants/*/tenant.yaml"))):
+    result = render(values, "governance-fixture")
+    if result.returncode != 0:
+        fail(f"{values}: helm template failed: {result.stderr.strip()}")
+        continue
+    found = [
+        d for d in yaml.safe_load_all(result.stdout)
+        if isinstance(d, dict) and d.get("kind") in ("Namespace", "ApplicationSet")
+    ]
+    if values == fixture and len(found) != 5:
+        fail(f"confirm fixture rendered {len(found)} namespaces and sets, expected 5")
+    guarded += found
+for obj in guarded:
+    meta = obj["metadata"]
+    want = CONFIRM | ({"PruneLast=true"} if obj["kind"] == "Namespace" else set())
+    if sync_options(obj) != want:
+        fail(f"{obj['kind']} {meta['name']}: sync-options {sorted(sync_options(obj))}, want {sorted(want)}")
+print(f"  [ok] {len(guarded)} namespaces and ApplicationSets checked for confirmation")
+
+# A removed namespace asks in the last wave. Anything of its own that is not
+# pruned there is deleted before the question, and projects and sets pruned
+# there would go ahead of, or wait behind, the set confirmation.
+contents = 0
+kinds: set[str] = set()
+for values in (fixture, *sorted(root.glob("tenants/*/tenant.yaml"))):
+    declared = {n["name"] for n in yaml.safe_load(values.read_text()).get("namespaces") or []}
+    result = render(values, "governance-fixture")
+    if result.returncode != 0:
+        continue
+    for obj in (d for d in yaml.safe_load_all(result.stdout) if isinstance(d, dict)):
+        kind, meta = obj["kind"], obj["metadata"]
+        options = sync_options(obj)
+        # Projects and sets live in argocd, which the platform tenant declares.
+        if kind in ("ApplicationSet", "AppProject"):
+            if "PruneLast=true" in options:
+                fail(f"{kind} {meta['name']}: must not be PruneLast")
+        elif meta.get("namespace") in declared:
+            contents += 1
+            kinds.add(kind)
+            if "PruneLast=true" not in options or options & CONFIRM:
+                fail(f"{kind} {meta['namespace']}/{meta['name']}: sync-options {sorted(options)}, want PruneLast and no confirm")
+expected = {
+    "NetworkPolicy", "CiliumNetworkPolicy", "ReferenceGrant",
+    "ResourceQuota", "LimitRange", "Role", "RoleBinding",
+}
+if not expected <= kinds:
+    fail(f"nothing checked for {sorted(expected - kinds)}")
+print(f"  [ok] {contents} objects inside tenant namespaces checked for PruneLast")
+
 # --- a malformed entry stops the render instead of shipping half a policy ----
 
 for label, namespace in (

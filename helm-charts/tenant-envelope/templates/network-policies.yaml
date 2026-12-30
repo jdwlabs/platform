@@ -32,6 +32,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   podSelector: {}
   policyTypes:
@@ -45,6 +46,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   podSelector: {}
   policyTypes:
@@ -71,6 +73,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   podSelector: {}
   policyTypes:
@@ -99,6 +102,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   {{- $blanketSelector | nindent 2 }}
   policyTypes:
@@ -118,6 +122,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   podSelector: {}
   policyTypes:
@@ -143,6 +148,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   {{- $blanketSelector | nindent 2 }}
   policyTypes:
@@ -160,7 +166,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
-    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true,PruneLast=true
 spec:
   from:
     - group: gateway.networking.k8s.io
@@ -179,6 +185,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   podSelector: {}
   policyTypes:
@@ -195,6 +202,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   {{- $blanketSelector | nindent 2 }}
   policyTypes:
@@ -228,6 +236,7 @@ metadata:
   namespace: {{ $namespace }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   {{- required (printf "namespace %s: extraNetworkPolicies entry %s needs a spec" $namespace .name) .spec | toYaml | nindent 2 }}
 {{- end }}
@@ -240,6 +249,7 @@ metadata:
   namespace: {{ $namespace }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   {{- required (printf "namespace %s: extraCiliumNetworkPolicies entry %s needs a spec" $namespace .name) .spec | toYaml | nindent 2 }}
 {{- end }}

@@ -6,6 +6,9 @@ metadata:
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    # Deleting the set deletes every Application it generated and their
+    # workloads, so Argo CD has to be told to.
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
 spec:
   goTemplate: true
   goTemplateOptions:

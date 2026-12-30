@@ -7,6 +7,8 @@ kind: LimitRange
 metadata:
   name: tenant-limits
   namespace: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   limits:
     {{- /* Each block renders only if its tier defines it, so a tier can ship a
