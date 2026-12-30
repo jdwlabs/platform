@@ -559,6 +559,11 @@ class GhJsonTests(unittest.TestCase):
                     except audit.ToolError as exc:
                         return exc, run.call_count
 
+    def setUp(self):
+        patcher = unittest.mock.patch.object(audit, "_waited_s", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     BAD_GATEWAY = (1, "", "HTTP 502: 502 Bad Gateway (https://api.github.com/graphql)")
 
     def test_a_passing_server_or_network_error_is_retried(self):
@@ -567,6 +572,8 @@ class GhJsonTests(unittest.TestCase):
             (1, "", "non-200 OK status code: 504 Gateway Timeout"),
             (1, "", 'Post "https://api.github.com/graphql": net/http: TLS handshake timeout'),
             (1, "", "read tcp 10.0.0.1:1->140.82.0.1:443: read: connection reset by peer"),
+            (1, "", "error connecting to api.github.com\ncheck your internet connection"),
+            (1, "", "GraphQL: Something went wrong while executing your query."),
         ):
             with self.subTest(error=error[2]):
                 self.assertEqual(self._call(error, error, (0, "[1]", "")), ([1], 3))
@@ -575,6 +582,28 @@ class GhJsonTests(unittest.TestCase):
         result, calls = self._call(*[self.BAD_GATEWAY] * 4)
         self.assertIsInstance(result, audit.ToolError)
         self.assertEqual(calls, 4)
+
+    def test_a_long_outage_ends_the_run_before_the_job_is_killed(self):
+        self._call(*[self.BAD_GATEWAY] * 4)
+        self._call(*[self.BAD_GATEWAY] * 4)
+        result, calls = self._call(*[self.BAD_GATEWAY] * 4)
+        self.assertIsInstance(result, audit.ToolError)
+        self.assertLess(calls, 4)
+
+    def test_a_call_that_hangs_is_cut_off_and_retried(self):
+        done = subprocess.CompletedProcess([], 0, stdout="[1]", stderr="")
+        hang = subprocess.TimeoutExpired("gh", 60)
+        with unittest.mock.patch.object(audit.subprocess, "run", side_effect=[hang, done]) as run:
+            with unittest.mock.patch.object(audit.time, "sleep"):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(audit.gh_json(["pr", "list"]), [1])
+        self.assertEqual(run.call_args.kwargs["timeout"], audit.CALL_TIMEOUT_S)
+
+    def test_check_runs_that_were_not_all_read_give_no_verdict(self):
+        payload = {"total_count": 101, "check_runs": [{"name": "a", "conclusion": "success"}] * 100}
+        with unittest.mock.patch.object(audit, "gh_json", return_value=payload):
+            with self.assertRaises(audit.ToolError):
+                audit.check_conclusions_for("platform", "0" * 40)
 
     def test_a_client_error_is_an_answer_and_is_not_repeated(self):
         for error in ("gh: Not Found (HTTP 404)", "HTTP 403: Resource not accessible by integration"):

@@ -204,9 +204,15 @@ LIST_LIMIT = 1000
 RETRY_DELAYS_S = (5, 20, 60)
 TRANSIENT = re.compile(
     r"HTTP 5\d\d|status code: 5\d\d|timeout|timed out|connection re(set|fused)|"
-    r"\bEOF\b|TLS handshake|no such host|temporary failure",
+    r"\bEOF\b|TLS handshake|error connecting to|stream error|"
+    r"GraphQL: Something went wrong",
     re.IGNORECASE,
 )
+# The job that runs this is killed after 15 minutes, and a killed job notifies
+# nobody. A run that spends too long waiting has to end by itself, as a failure.
+RETRY_BUDGET_S = 180
+CALL_TIMEOUT_S = 60
+_waited_s = 0
 
 
 class ToolError(Exception):
@@ -215,9 +221,21 @@ class ToolError(Exception):
 
 def gh_json(args: list[str], missing_ok: bool = False) -> object:
     """Run gh and parse its JSON. With `missing_ok`, a 404 returns None."""
+    global _waited_s
     for delay in (*RETRY_DELAYS_S, None):
-        result = subprocess.run(["gh", *args], capture_output=True, text=True)
-        if result.returncode == 0 or delay is None or not TRANSIENT.search(result.stderr):
+        started = time.monotonic()
+        try:
+            result = subprocess.run(
+                ["gh", *args], capture_output=True, text=True, timeout=CALL_TIMEOUT_S
+            )
+        except subprocess.TimeoutExpired:
+            result = subprocess.CompletedProcess(
+                args, 1, stdout="", stderr=f"timed out after {CALL_TIMEOUT_S}s"
+            )
+        if result.returncode == 0 or not TRANSIENT.search(result.stderr):
+            break
+        _waited_s += time.monotonic() - started + (delay or 0)
+        if delay is None or _waited_s > RETRY_BUDGET_S:
             break
         print(
             f"retrying in {delay}s: gh {args[0]} failed: {result.stderr.strip()[:200]}",
@@ -606,7 +624,11 @@ def check_conclusions_for(repo: str, sha: str) -> dict[str, str | None]:
     payload = gh_json(
         ["api", f"repos/jdwlabs/{repo}/commits/{sha}/check-runs?per_page=100"]
     )
-    return latest_check_conclusions(payload.get("check_runs", []))
+    runs = payload.get("check_runs", [])
+    # A failed check on an unread page would look like one that never ran.
+    if payload.get("total_count", len(runs)) > len(runs):
+        raise ToolError(f"{repo}@{sha[:8]} has more check runs than were read")
+    return latest_check_conclusions(runs)
 
 
 def load_holds(holds_file: Path) -> dict[tuple[str, int], str]:
