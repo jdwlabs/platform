@@ -6,6 +6,13 @@ metadata:
   name: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "0"
+    # Deleting a namespace takes every workload and claim in it, so Argo CD has
+    # to be told to. It reads this from the live object, so it only protects a
+    # namespace that has already synced with it.
+    # Prunes run in reverse wave order, so everything this chart puts in a
+    # namespace is PruneLast with it; otherwise it is deleted before Argo CD
+    # asks, and the wait holds back changes to namespaces that stay.
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm,PruneLast=true
   labels:
     platform.jdwlabs.io/tenant: {{ $.Values.name }}
     platform.jdwlabs.io/quota-tier: {{ .quotaTier }}

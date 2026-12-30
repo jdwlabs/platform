@@ -42,6 +42,7 @@ metadata:
   namespace: {{ .name }}
   annotations:
     argocd.argoproj.io/sync-wave: "3"
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   endpointSelector: {}
   ingress:

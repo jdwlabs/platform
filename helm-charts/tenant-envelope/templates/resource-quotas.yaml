@@ -7,6 +7,8 @@ kind: ResourceQuota
 metadata:
   name: tenant-quota
   namespace: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 spec:
   hard:
     {{- range $key, $val := $tier }}

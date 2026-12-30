@@ -6,6 +6,8 @@ kind: Role
 metadata:
   name: gha-runner-scale-set-controller-secrets
   namespace: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 rules:
   - apiGroups: [""]
     resources: ["*"]
@@ -22,6 +24,8 @@ kind: RoleBinding
 metadata:
   name: gha-runner-scale-set-controller-secrets
   namespace: {{ .name }}
+  annotations:
+    argocd.argoproj.io/sync-options: PruneLast=true
 subjects:
   - kind: ServiceAccount
     name: {{ $.Values._arc.controllerServiceAccount.name }}
