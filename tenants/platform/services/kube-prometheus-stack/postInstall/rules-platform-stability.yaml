@@ -120,9 +120,12 @@ spec:
             summary: "Node {{ $labels.instance }} memory above 85%"
             description: "Node {{ $labels.instance }} memory is {{ $value | humanizePercentage }}; tight memory amplifies storage/manager OOM cascades."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
-        # Hypervisors run guest memory as anonymous pages and sit at 86-89% by design, so they get their own, higher threshold.
+        # Hypervisors run guest memory as anonymous pages and sit at 86-95% by design, so they get their own, higher threshold.
+        # On the largest host 95% still leaves 6 GiB, so less than 4 GiB must be available as well.
         - alert: HypervisorMemoryHigh
-          expr: (1 - (node_memory_MemAvailable_bytes{job="pve-node"} / node_memory_MemTotal_bytes{job="pve-node"})) > 0.95
+          expr: |
+            (1 - (node_memory_MemAvailable_bytes{job="pve-node"} / node_memory_MemTotal_bytes{job="pve-node"})) > 0.95
+            and node_memory_MemAvailable_bytes{job="pve-node"} < 4 * 2^30
           for: 10m
           labels:
             severity: warning

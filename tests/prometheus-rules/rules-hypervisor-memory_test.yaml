@@ -1,0 +1,81 @@
+# Unit tests for the hypervisor memory alert. Hosts differ tenfold in memory, so
+# one percentage means plenty on the largest and nearly nothing on the smallest.
+rule_files:
+  - rules/platform-stability-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: large host at 95.8 percent with 5.2 GiB available is silent
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="pve-node",instance="large"}'
+        values: '5583457484x30'
+      - series: 'node_memory_MemTotal_bytes{job="pve-node",instance="large"}'
+        values: '132566220800x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
+
+  - interval: 1m
+    name: large host under 4 GiB available warns
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="pve-node",instance="large"}'
+        values: '4187593113x30'
+      - series: 'node_memory_MemTotal_bytes{job="pve-node",instance="large"}'
+        values: '132566220800x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HypervisorMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: pve-node
+              instance: large
+            exp_annotations:
+              summary: "Hypervisor large memory above 95%"
+              description: "Proxmox host large memory is 96.84%; guest VMs may start swapping or be OOM-killed."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: small host over 95 percent warns
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="pve-node",instance="small"}'
+        values: '644245094x30'
+      - series: 'node_memory_MemTotal_bytes{job="pve-node",instance="small"}'
+        values: '13531873280x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HypervisorMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: pve-node
+              instance: small
+            exp_annotations:
+              summary: "Hypervisor small memory above 95%"
+              description: "Proxmox host small memory is 95.24%; guest VMs may start swapping or be OOM-killed."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+
+  - interval: 1m
+    name: small host at 90 percent is silent
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="pve-node",instance="small"}'
+        values: '1395864371x30'
+      - series: 'node_memory_MemTotal_bytes{job="pve-node",instance="small"}'
+        values: '13531873280x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: HypervisorMemoryHigh
+        exp_alerts: []
