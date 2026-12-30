@@ -1191,45 +1191,40 @@ The ruler's rule store keys tenants by *directory*: files sitting directly in
 the watch folder are ignored, not loaded into a default org. The sidecar mounts
 at `/rules/platform` precisely so that directory is the org name.
 
-`LiteLLMModelRetired`, `LiteLLMModelNotFound` and `LiteLLMPrimaryModelGone`
-(`rules-litellm.yaml`) name an AI model, or the LiteLLM route to it, that its
-provider answers with HTTP 410 or 404. Each dead model should raise one notice:
+`LiteLLMModelGone` (`rules-litellm.yaml`) names the LiteLLM route to an AI model
+that its provider answers with HTTP 410 or 404. The route name says which entry
+in `model_list` to replace. Each dead model raises one notice:
 
-| Failure | 410 (NVIDIA NIM) | 404 (NVIDIA NIM) |
-|---|---|---|
-| Dead primary, a fallback answers | `PrimaryModelGone` | `PrimaryModelGone` |
-| Dead fallback, a later one answers | not reported | not reported |
-| Every model dead | `PrimaryModelGone`; `ModelRetired` for some of the models | `PrimaryModelGone` |
+| Failure | Routes named |
+|---|---|
+| Dead primary, a fallback answers | the primary |
+| Dead fallback, a later one answers | the dead fallback |
+| Every model dead | each of them |
 
-The first two notices read LiteLLM's own error lines and match NVIDIA NIM's
-wording only. LiteLLM 1.108 no longer writes the words that
-`LiteLLMModelNotFound` looks for, so that notice cannot fire. It also writes
-nothing about a dead fallback while a later one answers: test the fallbacks by
-hand after a provider drops models. `LiteLLMPrimaryModelGone` covers any provider: it reads the line
-the gateway's callback (`custom-callbacks-configmap.yaml`) prints for a
-request's first failed attempt, the only trace of a dead primary:
+A fallback is only tried when the models before it fail, so a dead one is
+reported the first time it is needed, not when the provider drops it.
+
+LiteLLM's own lines do not say this reliably: it logs nothing about a model that
+a fallback covers for. The rule reads two lines the gateway's callback
+(`custom-callbacks-configmap.yaml`) prints, for any provider:
 
 ```
-litellm_attempt_failed status=404 model_group=pr-reviewer
+litellm_attempt_failed status=500 model_group=pr-reviewer
+litellm_fallback_failed status=404 model_group=pr-reviewer-fb1
 ```
 
-At most one line per request, however many retries and fallbacks followed, and
-nothing from the request or the error text but the route name. The rules match
-only 404 and 410. The other lines a reader may meet:
+Neither carries anything from the request or the error text but the route name.
 
-- A primary that LiteLLM is cooling down after an error prints nothing, so a
-  dead primary shows one line per cooldown, not one per request. The exception
-  is a streamed `/v1/messages` or `/v1/responses` request: a fallback that fails
-  during the cooldown is printed under the primary's route name. If that failure
-  is a 404 or 410, `LiteLLMPrimaryModelGone` names a primary that is not gone.
-- An error after a streamed reply has started can print `status=none` under a
-  fallback's name. It is not reported.
-- A request with a bad key, for a route its key may not use, or with a prompt
-  over the limit prints `status=none` or `status=400` under the route it asked
-  for. It is not reported. A request for an unknown model prints nothing.
+- `litellm_attempt_failed` is a request's first failed attempt, whatever its
+  status, at most once per request. A request with a bad key, for a route its
+  key may not use, or with a prompt over the limit prints `status=none` or
+  `status=400`. A request for an unknown model prints nothing.
+- `litellm_fallback_failed` is printed for a fallback that answers 404 or 410,
+  and for no other status. A `/v1/messages` request prints it twice.
+- A model LiteLLM is cooling down after an error is not called, so it prints
+  nothing: a dead model shows one line per cooldown, not one per request.
 
-A model retired under two routes can be reported once for
-each.
+The same provider model listed under two routes is reported once for each.
 
 Replace the model in `tenants/platform/services/litellm/values.yaml`. Test the
 replacement with a real request first: a model can be in the provider's public
