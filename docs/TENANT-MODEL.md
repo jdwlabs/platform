@@ -91,6 +91,70 @@ See [ARCHITECTURE.md](ARCHITECTURE.md#deployments-applicationset) for the deploy
 - **ResourceQuota**: Prevents resource exhaustion by any single tenant
 - **Vault**: Tenant secrets are under separate KV path prefixes
 
+## Confirming a deletion
+
+Tenant namespaces and the generated ApplicationSets carry
+`Prune=confirm,Delete=confirm`, so Argo CD asks before deleting them: when a
+namespace entry is removed, when `deploymentRepo.url` or `services` is emptied,
+and when the tenant file is removed.
+
+It does **not** ask when:
+
+- one entry leaves `services`, or one app folder leaves the deployment repo:
+  the set stays, and its Application and workloads are deleted at once
+- someone deletes an object with `kubectl`
+
+What the chart puts inside a removed namespace (NetworkPolicies, quota, limit
+range, ReferenceGrant, runner RBAC) is pruned last, so it stays until you
+confirm.
+
+### What waiting looks like
+
+| Removed | `governance-<name>` shows | Alert after 15 minutes |
+|---|---|---|
+| Namespace entry, `deploymentRepo.url`, all services | `OutOfSync`, sync running, `waiting for pruning confirmation of ...` | `ArgoCDAppNotSynced` |
+| Tenant file | Deleting, with nothing deleted yet. `Synced` at first, then `Unknown` once the failed render outlasts the grace period | `ArgoCDDeletionWaiting`, then also `ArgoCDAppNotSynced` |
+
+A waiting sync stays on its old commit: **no** later change to that tenant's
+file or to the chart applies, and self-heal stops. Waiting on a removed set also
+holds back policy changes made in the same commit, and a waiting namespace holds
+back every policy removal, so don't turn on `enforce` in the same change. A
+namespace enforces only once its `allow-all-*` policies are gone. Don't leave a
+deletion waiting for long.
+
+### Confirm
+
+Read the resources marked for deletion first: one confirmation covers
+everything waiting on that Application. Then use **Confirm Pruning** or
+**Confirm Deletion** in the UI, or `argocd app confirm-deletion governance-<name>`,
+or:
+
+```bash
+kubectl -n argocd annotate application governance-<name> --overwrite \
+  argocd.argoproj.io/deletion-approved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+```
+
+An older approval does not carry over to a later deletion.
+
+### Back out
+
+A revert on its own does not end the wait. If something else is urgent, put it
+in the same PR as the revert.
+
+- **Entry removed:** revert on `main`, then terminate the running sync (**Terminate**
+  in the UI, or `argocd app terminate-op governance-<name>`).
+- **Tenant file removed:** revert on `main` and check the file is back **first**.
+  Then remove the Application's finalizer, which keeps everything it managed.
+  The `governance` ApplicationSet recreates the Application and takes the
+  resources over again:
+
+  ```bash
+  kubectl -n argocd patch application governance-<name> --type merge \
+    -p '{"metadata":{"finalizers":null}}'
+  ```
+
+  Without the file, the same command leaves the tenant running and unmanaged.
+
 ## Tenant secret seeding
 
 `platformctl bootstrap phase 4` discovers tenant-scoped kv paths from each
@@ -179,11 +243,11 @@ files live only at `tenants/<tenant>/tenant.yaml`: Argo CD's `*` also matches
 
 ## Removing a tenant
 
-Removing `tenants/<name>/` is destructive. CI only asks for a declared line; Argo
-CD asks for nothing. Once the change is on `main`, Argo CD deletes the tenant's
-`governance-<name>` Application and with it the AppProjects, the
-ApplicationSets and their Applications, and the tenant's namespaces with
-everything in them, PersistentVolumeClaims included.
+Removing `tenants/<name>/` is destructive. Once the change is on `main`, Argo CD
+marks the tenant's `governance-<name>` Application for deletion and waits for
+[a confirmation](#confirming-a-deletion). Once confirmed it deletes the
+AppProjects, the ApplicationSets and their Applications, and the tenant's
+namespaces with everything in them, PersistentVolumeClaims included.
 
 Before you remove the folder:
 
@@ -195,7 +259,7 @@ Before you remove the folder:
    `longhorn-static` classes) is destroyed with its claim.
 
 Then delete the directory, add `remove tenant/<name>: <reason>` to
-`tenants/removals.txt` in the same change, and merge it.
+`tenants/removals.txt` in the same change, merge it, and confirm.
 
 A retained volume is left `Released`. Reconnecting it is manual: clear the
 PersistentVolume's `claimRef` and bind a new claim that names it straight away,
