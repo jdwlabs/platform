@@ -81,15 +81,17 @@ spec:
       destination:
         namespace: '{{ "{{" }} .namespace {{ "}}" }}'
         server: https://kubernetes.default.svc
+  # The patch is parsed as YAML after templating, so each value from the
+  # deployments repo is encoded to stay one scalar.
   templatePatch: |
     spec:
       sources:
         - repoURL: {{ .Values.deploymentRepo.url | quote }}
-          path: '{{ "{{" }} .chartPath {{ "}}" }}'
+          path: {{ "{{" }} .chartPath | toJson {{ "}}" }}
           targetRevision: {{ .Values.deploymentRepo.revision | quote }}
           helm:
             valueFiles:
               {{ "{{-" }} range .valueFiles {{ "}}" }}
-              - {{ "{{" }} . {{ "}}" }}
+              - {{ "{{" }} . | toJson {{ "}}" }}
               {{ "{{-" }} end {{ "}}" }}
 {{- end }}

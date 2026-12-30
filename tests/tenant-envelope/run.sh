@@ -305,3 +305,4 @@ if failures:
 PY
 
 python3 "$REPO_ROOT/tests/tenant-envelope/projects.py" "$REPO_ROOT"
+python3 "$REPO_ROOT/tests/tenant-envelope/template_patch.py" "$REPO_ROOT"
