@@ -7,6 +7,12 @@ spec:
   goTemplate: true
   goTemplateOptions:
     - "missingkey=error"
+  # A deletion is confirmed by annotating the Application, and this controller
+  # rewrites annotations from the template, dropping the confirmation before it
+  # is acted on unless the key is preserved.
+  preservedFields:
+    annotations:
+      - argocd.argoproj.io/deletion-approved
   generators:
     - git:
         repoURL: https://github.com/jdwlabs/platform.git
