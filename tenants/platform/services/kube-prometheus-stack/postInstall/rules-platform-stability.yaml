@@ -109,6 +109,30 @@ spec:
             summary: "Prometheus no longer watches Vault"
             description: "Prometheus has had no Vault scrape target for over 10m, so the other Vault metric alerts cannot fire. Check that the Vault Service and ServiceMonitor still exist and match."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
+    # HypervisorMemoryHigh waits ten minutes, and memory can run out faster.
+    - name: hypervisor-out-of-memory
+      rules:
+        # The counter is per host and covers everything on it. The largest
+        # processes are the guest VMs, so they are the likely victims.
+        - alert: HypervisorOOMKill
+          expr: increase(node_vmstat_oom_kill{job="pve-node"}[15m]) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "Proxmox host {{ $labels.host }} killed a process for lack of memory"
+            description: "The kernel on {{ $labels.host }} ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+        # Pressure, not swap: some hosts hold up to 1 GiB in swap in normal use,
+        # while the time spent waiting for memory stays below 0.3%.
+        - alert: HypervisorMemoryPressure
+          expr: rate(node_pressure_memory_waiting_seconds_total{job="pve-node"}[5m]) > 0.1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Proxmox host {{ $labels.host }} is short of memory"
+            description: "Work on {{ $labels.host }} spends {{ $value | humanizePercentage }} of the time waiting for memory. Guests are slow, and one may be killed next."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
     - name: node-capacity
       rules:
         - alert: NodeMemoryHigh
