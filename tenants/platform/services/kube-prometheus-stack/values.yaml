@@ -351,6 +351,9 @@ defaultRules:
   # later runs have succeeded.
   disabled:
     KubeJobFailed: true
+    # Replaced by postInstall/rules-memory-overcommit.yaml, which leaves out the
+    # requests of pods that are stopped by hand when a large worker fails.
+    KubeMemoryOvercommit: true
   # The node-exporter mount-points override above deliberately exports the CSI
   # staging mounts so a read-only volume is visible. Capacity on those volumes
   # is already alerted from kubelet_volume_stats in rules-storage-capacity.yaml,

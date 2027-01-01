@@ -822,6 +822,44 @@ request shows. A count that drops means a restart, not that anything stopped.
 Those logs name who tried to sign in. Read them on screen only: do not copy
 lines or addresses into chat, tickets, PRs or AI tools.
 
+### Not enough memory to lose a worker (`KubeMemoryOvercommit`)
+
+**The three game servers (crew lab, FWB family world, proving grounds) are tied
+to the largest worker. If it fails they stay down until it is back, however much
+memory is free elsewhere.**
+
+The alert means that memory requests, not counting `tenant-low` pods (the crew
+units, stopped by hand), exceed what the nodes hold without the largest one. It
+also counts control plane memory, which ordinary pods cannot use, so **a quiet
+alert does not promise that everything else fits**. It goes to `ai-sre` only.
+
+**What happens when the largest worker fails**
+
+- The old pods show `Terminating`. Deployments start replacements, which may
+  stay `Pending`; StatefulSet pods are not replaced until the old pod or the node
+  is removed by hand.
+- Prometheus and Alertmanager run on it, so there may be no alert at all.
+
+**What to do first**
+
+1. Open a PR in `jdwillmsen/jdw-deployments` setting `crew.replicas: 0` in
+   `charts/crew-lab/values.yaml`. Merged and synced, it stops the units and
+   `crew-control`; allow about 15 minutes. A unit with its own `replicas` needs
+   0 too (also `values-fwb-seed-unit.yaml` if that unit is up).
+2. Tell the owner the crew is stopped and why.
+3. Check that the other services start. Revert once the worker is `Ready`.
+
+If the alert fires with every worker healthy, lower requests that are far above
+real use, or add worker memory.
+
+**What not to do**
+
+- `kubectl scale` the crew deployments: Argo CD self-heal puts them back.
+- Set `crew.enabled: false`: that deletes the units' volumes.
+- Delete volumes, or remove a stuck pod or the node before the worker is
+  confirmed off and the owner agrees.
+- Silence the alert, or move a service to `tenant-low` to clear it.
+
 ## 6. Non-interactive / CI mode
 
 Two non-interactive paths exist, for two different jobs. `--non-interactive`

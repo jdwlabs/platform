@@ -1,0 +1,110 @@
+# Unit tests for the KubeMemoryOvercommit that replaces the chart's.
+#
+# Nodes in bytes: one large (65796988928) and the rest summing to 43904098304,
+# so the latter is what must hold the load when the large one fails.
+rule_files:
+  - rules/memory-overcommit-rules.yaml
+evaluation_interval: 1m
+tests:
+  # 46.4 GB requested, 8.2 GB of it tenant-low: the rest fits.
+  - interval: 1m
+    input_series: &nodes_ha
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="big"}'
+        values: '65796988928x30'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="rest"}'
+        values: '43904098304x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-1",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-2",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-3",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="apps",pod="service",container="app"}'
+        values: '38221508096x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="apps",pod="service",phase="Running"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="apps",pod="service",priority_class="tenant-default"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="lab",pod="crew",container="crew"}'
+        values: '8200000000x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="lab",pod="crew",phase="Running"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="lab",pod="crew",priority_class="tenant-low"}'
+        values: '1x30'
+      # A finished pod holds no place, whatever its class.
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="apps",pod="done",container="job"}'
+        values: '20000000000x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="apps",pod="done",phase="Succeeded"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: KubeMemoryOvercommit
+        exp_alerts: []
+
+  # The same load with nothing marked tenant-low: 46421508096 - 43904098304.
+  - interval: 1m
+    input_series:
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="big"}'
+        values: '65796988928x30'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="rest"}'
+        values: '43904098304x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-1",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-2",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="cp-3",role="control-plane"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="apps",pod="service",container="app"}'
+        values: '38221508096x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="apps",pod="service",phase="Running"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="apps",pod="service",priority_class="tenant-default"}'
+        values: '1x30'
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="lab",pod="crew",container="crew"}'
+        values: '8200000000x30'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="lab",pod="crew",phase="Pending"}'
+        values: '1x30'
+      - series: 'kube_pod_info{job="kube-state-metrics",namespace="lab",pod="crew",priority_class="tenant-default"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: KubeMemoryOvercommit
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: KubeMemoryOvercommit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Not enough memory to lose the largest worker.
+              description: "Memory requests, not counting tenant-low pods, exceed by 2.345GiB what the cluster holds without its largest node. Stopping the crew units is not enough if that node fails."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#not-enough-memory-to-lose-a-worker-kubememoryovercommit"
+
+  # Under three control planes the limit stays the whole cluster: losing the
+  # largest node is not considered.
+  - interval: 1m
+    input_series:
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="a"}'
+        values: '4000x30'
+      - series: 'kube_node_status_allocatable{job="kube-state-metrics",resource="memory",node="b"}'
+        values: '4000x30'
+      - series: 'kube_node_role{job="kube-state-metrics",node="a",role="control-plane"}'
+        values: '1x30'
+      # Over what one node holds but under both, then over both from minute 15.
+      - series: 'kube_pod_container_resource_requests{job="kube-state-metrics",resource="memory",namespace="apps",pod="service",container="app"}'
+        values: '3000x14 9024x15'
+      - series: 'kube_pod_status_phase{job="kube-state-metrics",namespace="apps",pod="service",phase="Running"}'
+        values: '1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: KubeMemoryOvercommit
+        exp_alerts: []
+      - eval_time: 27m
+        alertname: KubeMemoryOvercommit
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Not enough memory to lose the largest worker.
+              description: "Memory requests, not counting tenant-low pods, exceed by 1kiB what the cluster holds without its largest node. Stopping the crew units is not enough if that node fails."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#not-enough-memory-to-lose-a-worker-kubememoryovercommit"

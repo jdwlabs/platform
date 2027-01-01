@@ -1,0 +1,67 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: memory-overcommit-rules
+  namespace: monitoring
+spec:
+  groups:
+    # Replaces the chart's KubeMemoryOvercommit, disabled in values.yaml. Same
+    # name, severity, wait and logic, except that requests of tenant-low pods
+    # are not counted: those are stopped by hand when a large worker fails, so
+    # they do not have to fit on the remaining nodes.
+    #
+    # Like the chart's rule, it counts control plane memory, which ordinary
+    # pods cannot use, and ignores which nodes a pod may run on. Firing means
+    # too little room; quiet is not a promise that everything fits.
+    - name: memory-overcommit
+      rules:
+        # The chart's request sum, less tenant-low. A pod with no kube_pod_info
+        # series stays counted, so a gap there errs towards firing.
+        - record: cluster:pod_memory_requests_without_tenant_low:sum
+          expr: |
+            sum by (cluster) (
+              (
+                max by (namespace, pod, container, cluster) (
+                  kube_pod_container_resource_requests{resource="memory",job="kube-state-metrics"}
+                )
+                * on (namespace, pod, cluster) group_left ()
+                max by (namespace, pod, cluster) (
+                  kube_pod_status_phase{job="kube-state-metrics",phase=~"Pending|Running"} == 1
+                )
+              )
+              unless on (namespace, pod, cluster)
+              kube_pod_info{job="kube-state-metrics",priority_class="tenant-low"}
+            )
+        - alert: KubeMemoryOvercommit
+          expr: |
+            # Non-HA clusters.
+            (
+              (
+                cluster:pod_memory_requests_without_tenant_low:sum
+                -
+                sum by (cluster) (kube_node_status_allocatable{job="kube-state-metrics",resource="memory"}) > 0
+              )
+              and
+              count by (cluster) (max by (cluster, node) (kube_node_role{job="kube-state-metrics", role="control-plane"})) < 3
+            )
+            or
+            # HA clusters.
+            (
+              cluster:pod_memory_requests_without_tenant_low:sum
+              -
+              (
+                # Skip clusters with only one allocatable node.
+                (
+                  sum by (cluster) (kube_node_status_allocatable{job="kube-state-metrics",resource="memory"})
+                  -
+                  max by (cluster) (kube_node_status_allocatable{job="kube-state-metrics",resource="memory"})
+                ) > 0
+              ) > 0
+            )
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Not enough memory to lose the largest worker.
+            description: "Memory requests, not counting tenant-low pods, exceed by {{ $value | humanize1024 }}B what the cluster holds without its largest node. Stopping the crew units is not enough if that node fails."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#not-enough-memory-to-lose-a-worker-kubememoryovercommit"
