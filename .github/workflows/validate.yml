@@ -182,6 +182,22 @@ jobs:
       - name: Evaluate the Loki rules against their fixtures
         run: bash tests/loki-rules/run.sh
 
+  # A drop stage that matches too much loses logs without a trace, so the
+  # collector's own engine runs the stages over lines that must and must not go.
+  log-drops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install dependencies
+        run: pip install -r tools/requirements.txt
+      - name: Run the collector's drop stages over sample lines
+        run: python3 tests/log-drops/run.py
+
   # Rule syntax and alert delivery are different failures. promtool proves an
   # alert compiles; it cannot see a route tree that delivers that alert to the
   # wrong receiver, to none at all, or a 'null' route ordered below the routes
