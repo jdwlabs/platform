@@ -90,12 +90,17 @@ Chart versions are pinned in `tenants/platform/tenant.yaml`.
 
 Whatever you reuse, replace the GitHub orgs, `repoURL`s, DNS names, chart version pins and Vault/ExternalSecret paths. They are all specific to this lab. The licence allows noncommercial use only.
 
+## DNS
+
+The `jdwlabs.com` zone is hosted at Porkbun. Cluster-side records are covered in [Bootstrap §6](docs/BOOTSTRAP.md#6-dns-records). The mail records are set by hand and documented in [Mail Forwarding](docs/MAIL-FORWARDING.md).
+
 ## Docs
 
 - [Bootstrap Guide](docs/BOOTSTRAP.md) — install `platformctl` + first-time cluster setup
 - [Operations Manual](docs/OPERATIONS.md) — day-2 ops, troubleshooting, CI mode
 - [platformctl Reference](docs/PLATFORMCTL.md)
 - [Mobile Access](docs/MOBILE-ACCESS.md) — Headlamp login from a phone
+- [Mail Forwarding](docs/MAIL-FORWARDING.md) — jdwlabs.com role addresses, SPF and DMARC
 - [Architecture](docs/ARCHITECTURE.md)
 - [Tenant Model](docs/TENANT-MODEL.md)
 - [Onboarding Guide](docs/ONBOARDING.md)
