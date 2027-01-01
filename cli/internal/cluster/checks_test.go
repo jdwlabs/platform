@@ -435,7 +435,8 @@ func TestCheckArgoWorkloadImageDrift_DaemonSetRollout(t *testing.T) {
 			ds := &appsv1.DaemonSet{
 				ObjectMeta: metav1.ObjectMeta{Name: "cilium", Namespace: "kube-system", Generation: tc.generation},
 				Spec: appsv1.DaemonSetSpec{
-					Selector: &metav1.LabelSelector{MatchLabels: selector},
+					Selector:       &metav1.LabelSelector{MatchLabels: selector},
+					UpdateStrategy: appsv1.DaemonSetUpdateStrategy{Type: appsv1.OnDeleteDaemonSetStrategyType},
 					Template: corev1.PodTemplateSpec{
 						Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "quay.io/cilium/cilium:v1.20.4"}}},
 					},
@@ -457,6 +458,27 @@ func TestCheckArgoWorkloadImageDrift_DaemonSetRollout(t *testing.T) {
 				t.Errorf("message %q missing %q", r.Message, tc.wantInMsg)
 			}
 		})
+	}
+}
+
+// A DaemonSet whose selector matches no node has nothing left to update.
+func TestCheckArgoWorkloadImageDrift_DaemonSetWithNoDesiredPods(t *testing.T) {
+	ds := &appsv1.DaemonSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: "kube-system", Generation: 2},
+		Spec: appsv1.DaemonSetSpec{
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "agent"}},
+			Template: corev1.PodTemplateSpec{
+				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "example/agent:2"}}},
+			},
+		},
+		Status: appsv1.DaemonSetStatus{ObservedGeneration: 2},
+	}
+	app := newApplication("platform-agent", []map[string]any{
+		{"kind": "DaemonSet", "namespace": "kube-system", "name": "agent", "group": "apps", "version": "v1"},
+	})
+	r := checkArgoWorkloadImageDrift(context.Background(), fake.NewSimpleClientset(ds), newDynamicApps(app))
+	if r.Status != StatusPass {
+		t.Fatalf("expected pass with no desired pods, got %s: %s", r.Status, r.Message)
 	}
 }
 
