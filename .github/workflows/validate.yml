@@ -309,6 +309,10 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -t tools/tests
       - name: Reject mutable image references
         run: python3 tools/check-image-pins.py
+      # Here rather than in a job of its own, so it gates merges without a
+      # ruleset change.
+      - name: Compare the Vault client and server image versions
+        run: python3 tools/check-vault-version-drift.py
 
   # Separate job from image-pin-check on purpose: this one fetches upstream
   # chart archives, so an upstream museum being unreachable must be
