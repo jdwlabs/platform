@@ -79,9 +79,15 @@ spec:
             failureThreshold: 30
           readinessProbe:
             httpGet: {path: /, port: http}
+            timeoutSeconds: 5
+          # The single worker can stop answering for a minute or more and recover.
+          # Restart it only when it has been silent for about as long as one model
+          # call may take.
           livenessProbe:
             httpGet: {path: /, port: http}
             periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 15
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
