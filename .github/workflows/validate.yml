@@ -317,6 +317,12 @@ jobs:
       # ruleset change.
       - name: Compare the Vault client and server image versions
         run: python3 tools/check-vault-version-drift.py
+      - name: Shellcheck the ruleset apply script
+        run: shellcheck -x .github/rulesets/apply.sh tests/rulesets/run.sh tests/rulesets/exports.sh
+      - name: Ruleset tests
+        run: bash tests/rulesets/exports.sh
+      - name: Ruleset apply tests
+        run: bash tests/rulesets/run.sh
 
   # Separate job from image-pin-check on purpose: this one fetches upstream
   # chart archives, so an upstream museum being unreachable must be
