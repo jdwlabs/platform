@@ -2402,7 +2402,11 @@ Nemotron-3.5-Lightning. None of it touches OpenRouter, whose free quota Holmes n
 it does share NIM's Nemotron with Holmes's last cloud fallback, capped by the
 `pr-reviewer` key's 10 requests a minute.
 PR-Agent budgets each prompt to 90000 tokens and also retries on
-`pr-reviewer-fb2` when it cannot parse Nemotron's reply.
+`pr-reviewer-fb2` when a call fails or it cannot parse Nemotron's reply.
+Both NIM entries cap thinking at 8000 of their 16384 output tokens: unbounded,
+a review could spend all of it and return `finish_reason: length` with no
+content. LiteLLM counts that reply as a success, so only PR-Agent's own
+fallback runs, never the router's.
 
 **Model choice.** Picked on 2026-10-19 by running PR-Agent itself against a
 copy of infrastructure#208 (50k tokens) with two planted bugs, two runs per

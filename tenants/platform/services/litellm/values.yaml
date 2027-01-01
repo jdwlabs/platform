@@ -109,9 +109,14 @@ proxy_config:
       litellm_params:
         model: nvidia_nim/nvidia/nemotron-3.5-super-vl-120b-a12b
         api_key: os.environ/NVIDIA_NIM_API_KEY
-        # A reasoning model: at 4096 its thinking alone used the whole budget
-        # on a large review and returned no content (finish_reason: length).
+        # A reasoning model: thinking counts against max_tokens, and unbounded
+        # it can use all of it and return no content (finish_reason: length).
+        # The budget keeps about half for the answer. Set this way because
+        # drop_params silently discards reasoning_effort for nvidia_nim.
         max_tokens: 16384
+        chat_template_kwargs: &review_thinking
+          enable_thinking: true
+          reasoning_budget: 8000
     # Quota-immune backstop while NIM is down. Its 32k window holds only small
     # diffs; a larger request fails the context check and moves on to fb2.
     - model_name: pr-reviewer-fb1
@@ -131,6 +136,7 @@ proxy_config:
         model: nvidia_nim/nvidia/nemotron-3.5-lightning-30b-a3b
         api_key: os.environ/NVIDIA_NIM_API_KEY
         max_tokens: 16384
+        chat_template_kwargs: *review_thinking
   general_settings:
     # LITELLM_MASTER_KEY is injected from the litellm-secrets ESO secret above.
     master_key: os.environ/LITELLM_MASTER_KEY
