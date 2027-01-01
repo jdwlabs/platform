@@ -15,8 +15,9 @@ drift; change the repo. The platform itself is modelled as a tenant:
 Where to read before changing things:
 
 - Layout, ArgoCD model, routing: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Bootstrap phases and dependency waves: [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) —
-  per-service waves are authoritative in each `tenant.yaml` (`syncWave`)
+- Bootstrap phases and dependency chain: [docs/BOOTSTRAP.md](docs/BOOTSTRAP.md) —
+  `syncWave` in `tenant.yaml` does not make one Application wait for another;
+  Argo CD retries a failed sync a few times instead
 - Tenants: [docs/TENANT-MODEL.md](docs/TENANT-MODEL.md), onboarding in
   [docs/ONBOARDING.md](docs/ONBOARDING.md)
 - Day-2 operations and the symptom→fix table:
