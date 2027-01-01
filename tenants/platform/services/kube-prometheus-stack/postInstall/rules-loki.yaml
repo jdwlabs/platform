@@ -30,3 +30,57 @@ spec:
             summary: "Loki ingestion has stopped"
             description: "Loki has received zero bytes for the last 10 minutes."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
+    - name: loki-retention
+      rules:
+        # The timestamp is 0 from a restart until the first run ends. Looking back
+        # over the window keeps the previous process's last success, so a restart
+        # stays quiet while a restart loop that never finishes a run still fires.
+        - alert: LokiRetentionNotRunning
+          expr: |
+            time() - max(max_over_time(loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki"}[3h])) > 3 * 3600
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Loki has stopped applying retention"
+            description: >-
+              No retention run has finished successfully for over 3 hours, so old logs are
+              no longer being marked for deletion. The 32.2 GB log volume fills at about
+              0.17 GB a day. In the Loki pod's log look for 'failed to apply retention' and
+              the errors before it. Do not restart Loki again and again: each restart delays
+              deletion.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#loki-log-retention-alerts"
+        - alert: LokiRetentionMetricMissing
+          expr: |
+            absent(loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki"})
+            and on ()
+            up{job="monitoring/platform-loki"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Loki retention can no longer be watched"
+            description: >-
+              Loki is up but does not report when retention last ran, so a stopped retention
+              would go unnoticed and the 32.2 GB log volume would fill at about 0.17 GB a
+              day. In the Loki pod's log look for 'compactor' lines at startup. Do not
+              restart Loki again and again: each restart delays deletion.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#loki-log-retention-alerts"
+        # The gauge counts only marker files already past the delete delay, which
+        # a healthy sweeper clears within minutes. The wait is long because the
+        # first pass over a large backlog takes about two hours.
+        - alert: LokiRetentionDeletesBehind
+          expr: |
+            max(loki_boltdb_shipper_retention_sweeper_marker_files_current{job="monitoring/platform-loki"}) > 0
+          for: 6h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Loki is not deleting the logs it marked"
+            description: >-
+              Chunks marked for deletion have been waiting more than 6 hours beyond the
+              normal 2 hour delay, so disk space is not coming back. The 32.2 GB log volume
+              fills at about 0.17 GB a day. In the Loki pod's log look for 'failed to delete
+              key' and 'failed to process marks'. Do not restart Loki again and again: each
+              restart delays deletion.
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#loki-log-retention-alerts"

@@ -1,0 +1,116 @@
+# Loki retention: marking runs, the delete sweeper, and the metric that shows
+# both are watchable.
+rule_files:
+  - rules/loki-rules.yaml
+evaluation_interval: 1m
+tests:
+  # A run every 10 minutes, and marker files that are cleared as they fall due.
+  - interval: 1m
+    name: healthy retention is quiet
+    input_series:
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki"}'
+        values: '0x16 1020+0x9 1620+0x9 2220+60x700'
+      - series: 'loki_boltdb_shipper_retention_sweeper_marker_files_current{job="monitoring/platform-loki"}'
+        values: '0x200 4 0x9 4 0x520'
+      - series: 'up{job="monitoring/platform-loki"}'
+        values: '1x730'
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"LokiRetention.*", alertstate="firing"}[12h])
+        eval_time: 12h
+        exp_samples: []
+
+  # The old process succeeds until 5h, the new one reads 0 until its first run
+  # ends 17 minutes later.
+  - interval: 1m
+    name: a restart does not look like a stopped retention
+    input_series:
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki", instance="old"}'
+        values: '0+60x300 stale'
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki", instance="new"}'
+        values: '_x301 0x16 19080+60x300'
+      - series: 'up{job="monitoring/platform-loki"}'
+        values: '1x620'
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname=~"LokiRetention.*", alertstate="firing"}[10h])
+        eval_time: 10h
+        exp_samples: []
+
+  # The first backlog after retention is switched on keeps files due for about
+  # two hours and must not read as stuck deletes.
+  - interval: 1m
+    name: a first backlog that drains is quiet
+    input_series:
+      - series: 'loki_boltdb_shipper_retention_sweeper_marker_files_current{job="monitoring/platform-loki"}'
+        values: '0x130 450-2x225 0x100'
+    promql_expr_test:
+      - expr: count_over_time(ALERTS{alertname="LokiRetentionDeletesBehind", alertstate="firing"}[7h])
+        eval_time: 7h
+        exp_samples: []
+
+  # Last success at 1h. The window holds it until 4h, then the alert waits 30m.
+  - interval: 1m
+    name: retention that stops finishing fires
+    input_series:
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki"}'
+        values: '0+60x60 3600x300'
+    promql_expr_test:
+      - expr: ALERTS{alertname="LokiRetentionNotRunning", alertstate="firing"}
+        eval_time: 4h
+        exp_samples: []
+      - expr: ALERTS{alertname="LokiRetentionNotRunning", alertstate="firing"}
+        eval_time: 4h35m
+        exp_samples:
+          - labels: 'ALERTS{alertname="LokiRetentionNotRunning", alertstate="firing", severity="warning"}'
+            value: 1
+
+  # Every restart leaves a fresh series at 0 and no run ever ends.
+  - interval: 1m
+    name: a restart loop that never finishes a run fires
+    input_series:
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki", instance="a"}'
+        values: '0x120 stale'
+      - series: 'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="monitoring/platform-loki", instance="b"}'
+        values: '_x121 0x200'
+    promql_expr_test:
+      - expr: ALERTS{alertname="LokiRetentionNotRunning", alertstate="firing"}
+        eval_time: 5h
+        exp_samples:
+          - labels: 'ALERTS{alertname="LokiRetentionNotRunning", alertstate="firing", severity="warning"}'
+            value: 1
+
+  - interval: 1m
+    name: marked files that are never cleared fire
+    input_series:
+      - series: 'loki_boltdb_shipper_retention_sweeper_marker_files_current{job="monitoring/platform-loki"}'
+        values: '0x10 3+1x500'
+    promql_expr_test:
+      - expr: ALERTS{alertname="LokiRetentionDeletesBehind", alertstate="firing"}
+        eval_time: 6h
+        exp_samples: []
+      - expr: ALERTS{alertname="LokiRetentionDeletesBehind", alertstate="firing"}
+        eval_time: 6h15m
+        exp_samples:
+          - labels: 'ALERTS{alertname="LokiRetentionDeletesBehind", alertstate="firing", severity="warning"}'
+            value: 1
+
+  - interval: 1m
+    name: a missing metric fires while Loki is up
+    input_series:
+      - series: 'up{job="monitoring/platform-loki"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="LokiRetentionMetricMissing", alertstate="firing"}
+        eval_time: 20m
+        exp_samples:
+          - labels: 'ALERTS{alertname="LokiRetentionMetricMissing", alertstate="firing", job="monitoring/platform-loki", severity="warning"}'
+            value: 1
+
+  - interval: 1m
+    name: a missing metric is quiet while Loki is down
+    input_series:
+      - series: 'up{job="monitoring/platform-loki"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="LokiRetentionMetricMissing"}
+        eval_time: 30m
+        exp_samples: []
