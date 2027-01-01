@@ -230,9 +230,17 @@ move service/<tenant>/<name>: <reason>       # namespace, repo, chart, chartPath
                                              # changed, or postInstall turned off or dropped
 move tenant/<tenant>: <reason>               # name changed
 move deploymentRepo/<tenant>: <reason>       # url or revision changed
-move platformSource/<tenant>: <reason>       # _platform.repoURL or _platform.revision changed
+move platformSource/<tenant>: <reason>       # _platform.repoURL or _platform.revision changed, in the
+                                             # tenant file or as the chart's default
 repair tenants/<tenant>/tenant.yaml: <reason>  # the copy on main cannot be read
 ```
+
+The check compares what the envelope chart renders, so an edit to a field it
+does not read needs no line: `repo`, `chart`, `chartPath` and `postInstall` on a
+`rawManifests` service, `chart` beside a `chartPath`, an empty string against an
+absent field, and `deploymentRepo.revision` spelling out or dropping the chart's
+default. That default and the `_platform` ones are read from
+`helm-charts/tenant-envelope/values.yaml`.
 
 Only lines the change adds count, so keep the old ones; rewording one adds
 nothing. A repaired file is compared with its last readable version. A service's
@@ -240,6 +248,48 @@ nothing. A repaired file is compared with its last readable version. A service's
 files live only at `tenants/<tenant>/tenant.yaml`: Argo CD's `*` also matches
 `/`, so CI rejects a deeper one. `services` and
 `namespaces` must stay lists: removing the last entry leaves `[]`.
+
+Rolling back a declared move or rename needs a new line of its own, so an urgent
+rollback must include it: `move` with the same name for a move, `remove` with the
+new name for a rename. Bringing back a removed entry, or switching `postInstall`
+on again, needs none. `git revert` also takes out the line the original change
+added; putting back that same text alone is not a new line. To undo the commit
+that moved `service/platform/pr-agent`:
+
+```sh
+git revert --no-commit <commit>             # may report a conflict in removals.txt
+git checkout HEAD -- tenants/removals.txt   # keep the old lines; settles that conflict
+echo 'move service/platform/pr-agent: roll back the namespace change' >> tenants/removals.txt
+git add tenants/removals.txt
+git commit
+```
+
+Before a merge, the check runs only on pull requests against `main`. It runs
+again on each push to `main`, which is too late to prevent a deletion. A stacked
+pull request has no result, and retargeting it to `main` does not start one: push
+to it, or close and reopen it. A green result can also go stale when `main`
+moves on. Re-running the job does not refresh it, because a re-run tests the same
+commit against the same base.
+
+A passing check does not cover every route to a deletion. Examples it does not
+see:
+
+- a service's `values.yaml` switching a component off, which removes that
+  component's objects
+- `project.elevated` being switched, which removes the priority classes or the
+  services project
+- an entry of a namespace's `extraNetworkPolicies` or
+  `extraCiliumNetworkPolicies` being dropped, or its `networkPolicy`, `arc` or
+  `quotaTier` being changed
+- a quota or limit range tier being dropped from the envelope chart's
+  `values.yaml`
+- `observability.tenantId` being dropped or changed
+- the envelope chart's templates dropping or renaming an ApplicationSet or a
+  namespace
+- a file being deleted from a `postInstall/` directory while its service entry
+  stays
+- the governance ApplicationSet in `bootstrap/governance-appset.yaml` being
+  removed or renamed
 
 ## Removing a tenant
 

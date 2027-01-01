@@ -247,7 +247,11 @@ At any point before the old objects are reclaimed:
 - Driver-level rollback: the parallel install means democratic-csi never
   stopped serving its classes; removing the `truenas-csi` service entry (and
   its namespace entry) from `tenants/platform/tenant.yaml` de-installs the
-  new driver without touching any democratic-csi object. PVs already created
+  new driver without touching any democratic-csi object. The same change must
+  declare both in `tenants/removals.txt`
+  ([format](TENANT-MODEL.md#removing-a-service-namespace-or-tenant)):
+  `remove service/platform/truenas-csi: <reason>` and
+  `remove namespace/platform/truenas-csi: <reason>`. PVs already created
   on `csi.truenas.io` become unmanageable when the driver is removed — clean
   them first.
 
