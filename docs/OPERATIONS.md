@@ -1114,6 +1114,12 @@ half-way, expire the silence so the alert can do its job.
 
 4. Check the four gates in §9.3, then move to the next node.
 
+**Stop** when any step or gate fails: the new agent is not Ready within the
+5 minutes, `cilium-dbg status` is not `OK`, a probe reads `0` or its alert is
+pending, or the pod check fails. Delete no further agent pod. The upgraded node
+is not a sample to leave running while you investigate: fix it inside the
+window, or go back as below.
+
 **Finishing**, after the last node:
 
 ```bash
