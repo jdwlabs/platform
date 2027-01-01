@@ -383,6 +383,8 @@ jobs:
         run: python3 -m unittest discover -s tools/tests -t tools/tests
       - name: Reject a git sync tenant folder that is created but not granted
         run: python3 tools/check-gitsync-tenant-folders.py
+      - name: Reject a tenant dashboard without its tenant's color
+        run: python3 tools/tenant-dashboard-color.py
 
   # Content checks cannot see this failure: a manifest can be valid YAML,
   # pass kubeconform, and still be inert because no Application reads its

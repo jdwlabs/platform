@@ -33,13 +33,25 @@ value.
 | dotablaze-tech | `#f97316`    |
 
 `tenant.yaml` is the source: anything that colors a tenant reads it from there
-rather than keeping its own copy. Nothing renders it yet:
+or is checked against it.
 
-- **Grafana 13.2:** folders have no color attribute. A dashboard can only color
-  individual panels, which would override colors that carry meaning.
-- **Alertmanager 0.34:** `discord_configs` has no color setting. The embed color
-  is fixed by alert status (red firing, green resolved).
-- **Headlamp 0.46:** the accent color is per cluster and stored in each
+| Where | How the color shows |
+|-------|---------------------|
+| Grafana dashboards | A strip across the top of every dashboard in the tenant's folder. Git Sync serves the JSON as it stands in this repo, so the value is written into it: `tools/tenant-dashboard-color.py --write` does that, and CI fails when a strip is missing or differs |
+| Alert notices from the ai-sre relay, in Discord | A line under the notice with the tenant's name, in its color. The notice itself keeps its status color |
+| Tickets from the ai-sre relay, in Jira | The tenant's name in its color at the top of the description, and a `tenant-<name>` label |
+
+The relay reads `tenant.yaml` from `main` every hour, so it picks up a new color
+by itself.
+
+Not colored:
+
+- **Platform dashboards:** they show what every tenant shares, and the
+  platform's color is also that of jdwlabs.
+- **Grafana folders (13.2):** they have no color attribute.
+- **Alertmanager's own Discord notices (0.34):** the color is fixed by alert
+  status, red for firing and green for resolved.
+- **Headlamp (0.46):** the accent color is per cluster and stored in each
   browser, not per tenant.
 
 ## Tenant Resources

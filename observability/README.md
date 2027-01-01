@@ -109,6 +109,10 @@ fails CI on any subset, because each missing piece is silent in the cluster:
    tenant's PostSync hook waits five minutes for a folder nothing creates, then
    fails that tenant's sync every time.
 
+Then run `python3 tools/tenant-dashboard-color.py --write` for every dashboard
+added to the folder. It puts the tenant's `brandColor` in a strip across the top,
+and CI fails without it. Leave the first row of a tenant dashboard to the strip.
+
 The permission write itself depends on the `provisioningFolderMetadata` feature
 toggle, which Grafana requires before it will accept a permissions write on any
 provisioned folder. It is pinned in the grafana service's `values.yaml` rather

@@ -38,17 +38,33 @@
   },
   "panels": [
     {
+      "id": 17,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "mode": "html",
+        "content": "<div class=\"tenant-color\" style=\"background-color: #f97316; height: 8px\"></div>"
+      }
+    },
+    {
       "id": 13,
       "type": "row",
       "title": "Pod health",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 }
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 1 }
     },
     {
       "id": 14,
       "type": "timeseries",
       "title": "Pod restarts (1h)",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 1 },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 2 },
       "targets": [
         {
           "expr": "sum(increase(kube_pod_container_status_restarts_total{namespace=~\"$namespace\"}[1h])) by (namespace, pod)",
@@ -63,7 +79,7 @@
       "type": "timeseries",
       "title": "OOMKilled containers",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 1 },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 2 },
       "targets": [
         {
           "expr": "sum(kube_pod_container_status_last_terminated_reason{namespace=~\"$namespace\", reason=\"OOMKilled\"}) by (namespace, pod, container)",
@@ -78,7 +94,7 @@
       "type": "timeseries",
       "title": "Replicas: current vs desired",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 1 },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 2 },
       "targets": [
         {
           "expr": "sum(kube_deployment_status_replicas{namespace=~\"$namespace\"}) by (namespace, deployment)",
@@ -97,14 +113,14 @@
       "id": 1,
       "type": "row",
       "title": "Resource usage",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 9 }
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 10 }
     },
     {
       "id": 2,
       "type": "timeseries",
       "title": "CPU usage by namespace",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 10 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 11 },
       "targets": [
         {
           "expr": "sum(rate(container_cpu_usage_seconds_total{namespace=~\"$namespace\", container!=\"\"}[5m])) by (namespace)",
@@ -119,7 +135,7 @@
       "type": "timeseries",
       "title": "Memory usage by namespace",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 10 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 11 },
       "targets": [
         {
           "expr": "sum(container_memory_working_set_bytes{namespace=~\"$namespace\", container!=\"\"}) by (namespace)",
@@ -134,7 +150,7 @@
       "type": "stat",
       "title": "Pod count",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 18 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 19 },
       "targets": [
         {
           "expr": "count(kube_pod_info{namespace=~\"$namespace\"})",
@@ -147,7 +163,7 @@
       "type": "gauge",
       "title": "CPU request quota utilization",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 18 },
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 19 },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
       "targets": [
         {
@@ -161,7 +177,7 @@
       "type": "gauge",
       "title": "Memory request quota utilization",
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 18 },
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 19 },
       "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
       "targets": [
         {
@@ -174,14 +190,14 @@
       "id": 7,
       "type": "row",
       "title": "Logs",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 }
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 }
     },
     {
       "id": 8,
       "type": "logs",
       "title": "Namespace logs",
       "datasource": { "type": "loki", "uid": "${loki_datasource}" },
-      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 23 },
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 24 },
       "targets": [
         {
           "expr": "{namespace=~\"$namespace\"}",
