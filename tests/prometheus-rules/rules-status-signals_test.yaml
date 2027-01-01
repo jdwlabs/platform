@@ -1,0 +1,248 @@
+# The verdicts behind the public status page: 1 is good, 0 is bad, no sample is
+# unknown. Only a fresh 1 is ever sent out of the cluster.
+rule_files:
+  - rules/status-signals-rules.yaml
+evaluation_interval: 1m
+tests:
+  # ---- world data ------------------------------------------------------------
+  # Minute 1000 is 16:40 UTC, the daily restart: silence is not covered there
+  # either, the check's own grace period is what rides out a short gap.
+  - interval: 1m
+    name: world data follows the verdict and is unknown during silence
+    input_series:
+      - series: 'fwb:world:ok{namespace="jdwillmsen-prd"}'
+        values: '1x980 0x4 stale'
+    promql_expr_test:
+      - expr: status:world_data:ok
+        eval_time: 980m
+        exp_samples:
+          - labels: 'status:world_data:ok'
+            value: 1
+      - expr: status:world_data:ok
+        eval_time: 983m
+        exp_samples:
+          - labels: 'status:world_data:ok'
+            value: 0
+      - expr: status:world_data:ok
+        eval_time: 1000m
+        exp_samples: []
+      - expr: status:world_data:ok
+        eval_time: 1003m
+        exp_samples: []
+
+  # ---- backups ---------------------------------------------------------------
+  - interval: 1m
+    name: backups follow the verdict
+    input_series:
+      - series: 'fwb:backup:ok{namespace="jdwillmsen-prd"}'
+        values: '1x5 0x5 stale'
+    promql_expr_test:
+      - expr: status:backups:ok
+        eval_time: 3m
+        exp_samples:
+          - labels: 'status:backups:ok'
+            value: 1
+      - expr: status:backups:ok
+        eval_time: 9m
+        exp_samples:
+          - labels: 'status:backups:ok'
+            value: 0
+      - expr: status:backups:ok
+        eval_time: 20m
+        exp_samples: []
+
+  # ---- crew lab --------------------------------------------------------------
+  # Five declared units and one stopped on purpose, so four of five must be on.
+  - interval: 1m
+    name: crew lab tolerates a fifth away and short dips, and goes bad below that
+    input_series:
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u1",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u2",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u3",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u4",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u5",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="parked",state="stopped"}'
+        values: '1x60'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd"}'
+        values: '4x10 0x5 4x5 3x30'
+      - series: 'probe_success{target="crew-console-prd-page"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: status:crew_lab:ok
+        eval_time: 5m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 1
+      - expr: status:crew_lab:ok
+        eval_time: 14m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 1
+      - expr: status:crew_lab:ok
+        eval_time: 40m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 0
+
+  # Two worlds of two units each, seen by an old and a new pod at once.
+  - interval: 1m
+    name: crew lab adds up worlds within a pod and not across pods
+    input_series:
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u1",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u2",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u3",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u4",state="stopped"}'
+        values: '0x60'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd",pod="old",world="a"}'
+        values: '2x10 1x49'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd",pod="old",world="b"}'
+        values: '2x10 1x49'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd",pod="new",world="a"}'
+        values: '2x10 1x49'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd",pod="new",world="b"}'
+        values: '2x10 1x49'
+      - series: 'probe_success{target="crew-console-prd-page"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: status:crew_lab:ok
+        eval_time: 5m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 1
+      - expr: status:crew_lab:ok
+        eval_time: 40m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 0
+
+  - interval: 1m
+    name: crew lab is bad with the console down and unknown without unit data
+    input_series:
+      - series: 'crew_fleet_unit_state{namespace="jdwillmsen-prd",unit="u1",state="stopped"}'
+        values: '0x20 stale'
+      - series: 'crew_fleet_units_online{namespace="jdwillmsen-prd"}'
+        values: '1x20 stale'
+      - series: 'probe_success{target="crew-console-prd-page"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: status:crew_lab:ok
+        eval_time: 10m
+        exp_samples:
+          - labels: 'status:crew_lab:ok'
+            value: 0
+      - expr: status:crew_lab:ok
+        eval_time: 30m
+        exp_samples: []
+
+  # ---- databases -------------------------------------------------------------
+  - interval: 1m
+    name: databases need the app query and a primary that answers
+    input_series:
+      - series: 'probe_success{target="usersrole-prd-ingress"}'
+        values: '1x10 0 1x9 0x20'
+      - series: 'cnpg_pg_database_size_bytes{namespace="database",pod="platform-postgresql-cluster-prd-1",datname="a"}'
+        values: '100x60'
+      - series: 'cnpg_pg_replication_in_recovery{namespace="database",pod="platform-postgresql-cluster-prd-1"}'
+        values: '0x60'
+      - series: 'cnpg_collector_last_collection_error{namespace="database",pod="platform-postgresql-cluster-prd-1"}'
+        values: '0x60'
+    promql_expr_test:
+      - expr: status:databases:ok
+        eval_time: 5m
+        exp_samples:
+          - labels: 'status:databases:ok'
+            value: 1
+      # One failed probe does not flip it.
+      - expr: status:databases:ok
+        eval_time: 11m
+        exp_samples:
+          - labels: 'status:databases:ok'
+            value: 1
+      - expr: status:databases:ok
+        eval_time: 30m
+        exp_samples:
+          - labels: 'status:databases:ok'
+            value: 0
+
+  - interval: 1m
+    name: databases are unknown when only a replica answers or the collector errors
+    input_series:
+      - series: 'probe_success{target="usersrole-prd-ingress"}'
+        values: '1x60'
+      - series: 'cnpg_pg_database_size_bytes{namespace="database",pod="platform-postgresql-cluster-prd-1",datname="a"}'
+        values: '100x60'
+      - series: 'cnpg_pg_replication_in_recovery{namespace="database",pod="platform-postgresql-cluster-prd-1"}'
+        values: '1x60'
+      - series: 'cnpg_collector_last_collection_error{namespace="database",pod="platform-postgresql-cluster-prd-1"}'
+        values: '0x60'
+      - series: 'cnpg_pg_database_size_bytes{namespace="database",pod="platform-postgresql-cluster-prd-2",datname="a"}'
+        values: '100x60'
+      - series: 'cnpg_pg_replication_in_recovery{namespace="database",pod="platform-postgresql-cluster-prd-2"}'
+        values: '0x60'
+      - series: 'cnpg_collector_last_collection_error{namespace="database",pod="platform-postgresql-cluster-prd-2"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: status:databases:ok
+        eval_time: 10m
+        exp_samples: []
+
+  # ---- platform --------------------------------------------------------------
+  - interval: 1m
+    name: platform tolerates one node and one API server, not two
+    input_series:
+      - series: 'up{job="apiserver",instance="a"}'
+        values: '1x60'
+      - series: 'up{job="apiserver",instance="b"}'
+        values: '1x60'
+      - series: 'up{job="apiserver",instance="c"}'
+        values: '0x60'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="n1"}'
+        values: '1x60'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="n2"}'
+        values: '1x60'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="n3"}'
+        values: '0x60'
+      - series: 'kube_node_status_condition{condition="Ready",status="true",node="n4"}'
+        values: '1x20 0x40'
+      - series: 'probe_success{target="gateway-https-lb"}'
+        values: '1x8 0 1x51'
+    promql_expr_test:
+      - expr: status:platform:ok
+        eval_time: 9m
+        exp_samples:
+          - labels: 'status:platform:ok'
+            value: 1
+      - expr: status:platform:ok
+        eval_time: 40m
+        exp_samples:
+          - labels: 'status:platform:ok'
+            value: 0
+
+  # The sender asks for the sample time of a good verdict and 0 for a bad one.
+  - interval: 1m
+    name: the sender query separates good, bad and unknown
+    input_series:
+      - series: 'status:platform:ok'
+        values: '1x5 0x5 stale'
+    promql_expr_test:
+      - expr: timestamp(status:platform:ok) * (status:platform:ok == bool 1)
+        eval_time: 5m
+        exp_samples:
+          - labels: '{}'
+            value: 300
+      - expr: timestamp(status:platform:ok) * (status:platform:ok == bool 1)
+        eval_time: 9m
+        exp_samples:
+          - labels: '{}'
+            value: 0
+      - expr: timestamp(status:platform:ok) * (status:platform:ok == bool 1)
+        eval_time: 20m
+        exp_samples: []
