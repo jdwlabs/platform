@@ -102,12 +102,16 @@ securityContext:
 # the tightest node's remaining request budget with room to spare, which is
 # the property that matters — a request large enough to leave one agent
 # Pending would leave that node silently unenforced.
+#
+# The limit is a ceiling, not a reservation. At 512Mi the agent on the busiest
+# node (about 90 pods) held 407Mi it could not give back, and spent its CPU
+# reading its own program back from disk.
 resources:
   requests:
     cpu: 100m
     memory: 192Mi
   limits:
-    memory: 512Mi
+    memory: 1Gi
 
 operator:
   # Off the datapath, but required for identity allocation: with it down, a
