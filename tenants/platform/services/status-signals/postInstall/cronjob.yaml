@@ -1,0 +1,115 @@
+# Tells an outside service which of the public status checks are currently good,
+# by calling that check's ping address with an empty request. Silence is the
+# failure signal, so nothing is ever sent for a verdict that is not clearly good.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: status-signals
+  namespace: status-signals
+  annotations:
+    # A suspended or once-failed CronJob would otherwise mark the whole app as
+    # not healthy. StatusSignalsSenderFailing reports a sender that stays broken.
+    argocd.argoproj.io/ignore-healthcheck: "true"
+spec:
+  # Off until the ping key exists in Vault; see docs/STATUS-SIGNALS.md.
+  suspend: true
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 120
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      # The next run is five minutes away; a retry would only overlap it.
+      backoffLimit: 0
+      # Five queries and five pings at their timeouts stay well inside this.
+      activeDeadlineSeconds: 240
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: status-signals
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: send
+              # Publishes no version tags, so the digest is the pin.
+              image: dwdraju/alpine-curl-jq:latest@sha256:eb00b3d4864c03814885a1c15ed1f5b2b569ca102ad4d02c27d582affb4fd6b1
+              resources:
+                requests:
+                  cpu: 5m
+                  memory: 8Mi
+                limits:
+                  memory: 32Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: PROMETHEUS_URL
+                  value: http://platform-kube-prometheus-s-prometheus.monitoring.svc.cluster.local:9090
+                - name: PING_BASE
+                  value: https://hc-ping.com
+                - name: PING_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: status-signals
+                      key: ping_key
+              command:
+                - sh
+                - -c
+                - |
+                  set -u
+                  [ -n "${PING_KEY:-}" ] || { echo "no ping key"; exit 1; }
+                  failed=0
+                  for pair in world-data:world_data backups:backups crew-lab:crew_lab \
+                              databases:databases platform:platform; do
+                    slug=${pair%%:*}
+                    verdict="status:${pair#*:}:ok"
+                    # The value is the time of the sample when it is good and 0
+                    # when it is bad; there is no result when it is unknown.
+                    if ! body=$(curl -fsS -m 10 -G "$PROMETHEUS_URL/api/v1/query" \
+                        --data-urlencode "query=timestamp($verdict) * ($verdict == bool 1)" 2>/dev/null); then
+                      echo "$slug: query failed"
+                      failed=1
+                      continue
+                    fi
+                    # Staleness allows two missed rule evaluations.
+                    state=$(printf '%s' "$body" | jq -r --argjson now "$(date +%s)" '
+                      if .status != "success" or .data.resultType != "vector" then "error"
+                      elif (.data.result | length) != 1 then "no data"
+                      else (.data.result[0].value[1] | tonumber) as $at
+                        | if ($at | isnan) or $at == 0 then "bad"
+                          elif ($now - $at) <= 150 and ($at - $now) <= 60 then "good"
+                          else "stale" end
+                      end' 2>/dev/null) || state=error
+                    [ -n "$state" ] || state=error
+                    if [ "$state" != good ]; then
+                      echo "$slug: $state, nothing sent"
+                      [ "$state" != error ] || failed=1
+                      continue
+                    fi
+                    # The address carries the key, so it is passed on stdin and
+                    # never printed. Nothing but the request line and Host leaves.
+                    # A wait the service asks for is capped, so that one refused
+                    # ping cannot use up the time of the others.
+                    code=$(printf 'url = "%s/%s/%s"\n' "$PING_BASE" "$PING_KEY" "$slug" |
+                      curl -sS -m 10 --retry 1 --retry-max-time 15 -o /dev/null \
+                        -w '%{http_code}' -H 'User-Agent:' -H 'Accept:' -K - 2>/dev/null)
+                    if [ "$code" = 200 ]; then
+                      echo "$slug: good, sent"
+                    else
+                      echo "$slug: good, but the ping failed"
+                      failed=1
+                    fi
+                  done
+                  exit "$failed"

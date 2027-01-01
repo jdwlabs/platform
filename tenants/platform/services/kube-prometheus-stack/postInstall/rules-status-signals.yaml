@@ -90,3 +90,30 @@ spec:
               )
               == bool 1
             )
+
+    - name: status-signals-sender
+      rules:
+        # A bad verdict is not a sender failure: the run succeeds and sends
+        # nothing. This fires when runs themselves fail or stop happening.
+        # Suspension is read over the whole hour so that switching the sender
+        # on does not fire it off a success from before it was switched off.
+        - alert: StatusSignalsSenderFailing
+          expr: |
+            (
+              (time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="status-signals"}) > 3600)
+              or
+              (
+                (time() - max by (namespace, cronjob) (kube_cronjob_created{namespace="status-signals"}) > 3600)
+                unless on (namespace, cronjob)
+                max by (namespace, cronjob) (kube_cronjob_status_last_successful_time{namespace="status-signals"})
+              )
+            )
+            and on (namespace, cronjob)
+              max by (namespace, cronjob) (max_over_time(kube_cronjob_spec_suspend{namespace="status-signals"}[1h])) == 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The status page sender has not succeeded for an hour"
+            description: "Public checks go red while the sender is failing, whether or not the services behind them are healthy. Read the logs of the newest {{ $labels.cronjob }} job."
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/STATUS-SIGNALS.md#the-sender-is-failing"

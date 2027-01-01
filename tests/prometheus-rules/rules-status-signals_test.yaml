@@ -246,3 +246,56 @@ tests:
       - expr: timestamp(status:platform:ok) * (status:platform:ok == bool 1)
         eval_time: 20m
         exp_samples: []
+
+  # ---- the sender itself -----------------------------------------------------
+  - interval: 1m
+    name: a sender failing for an hour fires, a suspended one never does
+    input_series:
+      - series: 'kube_cronjob_created{namespace="status-signals",cronjob="status-signals"}'
+        values: '0x200'
+      - series: 'kube_cronjob_spec_suspend{namespace="status-signals",cronjob="status-signals"}'
+        values: '1x99 0x100'
+    alert_rule_test:
+      - eval_time: 90m
+        alertname: StatusSignalsSenderFailing
+        exp_alerts: []
+      - eval_time: 150m
+        alertname: StatusSignalsSenderFailing
+        exp_alerts: []
+      - eval_time: 170m
+        alertname: StatusSignalsSenderFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-signals
+              cronjob: status-signals
+            exp_annotations:
+              summary: "The status page sender has not succeeded for an hour"
+              description: "Public checks go red while the sender is failing, whether or not the services behind them are healthy. Read the logs of the newest status-signals job."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/STATUS-SIGNALS.md#the-sender-is-failing"
+
+  - interval: 1m
+    name: a sender that stopped succeeding fires, a succeeding one does not
+    input_series:
+      - series: 'kube_cronjob_created{namespace="status-signals",cronjob="status-signals"}'
+        values: '0x200'
+      - series: 'kube_cronjob_spec_suspend{namespace="status-signals",cronjob="status-signals"}'
+        values: '0x200'
+      # Succeeds every minute up to minute 30, then never again.
+      - series: 'kube_cronjob_status_last_successful_time{namespace="status-signals",cronjob="status-signals"}'
+        values: '0+60x30 1800x170'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: StatusSignalsSenderFailing
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: StatusSignalsSenderFailing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: status-signals
+              cronjob: status-signals
+            exp_annotations:
+              summary: "The status page sender has not succeeded for an hour"
+              description: "Public checks go red while the sender is failing, whether or not the services behind them are healthy. Read the logs of the newest status-signals job."
+              runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/STATUS-SIGNALS.md#the-sender-is-failing"
