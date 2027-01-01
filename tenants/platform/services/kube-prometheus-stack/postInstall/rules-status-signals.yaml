@@ -1,0 +1,92 @@
+# The five verdicts behind the public status page. Each is 1 for good, 0 for
+# bad and has no sample when the evidence is missing; only a fresh 1 is sent out
+# of the cluster, so every other outcome turns the public check red.
+#
+# "Current and good within the last few minutes" is the shape used for scraped
+# inputs: one failed or slow scrape must not flip a public page, and a series
+# that has gone away must not be carried forward.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: status-signals-rules
+  namespace: monitoring
+spec:
+  groups:
+    - name: status-page-verdicts
+      rules:
+        - record: status:world_data:ok
+          expr: min(fwb:world:ok)
+
+        - record: status:backups:ok
+          expr: min(fwb:backup:ok)
+
+        # Expected units are the ones the lab's registry declares and has not
+        # deliberately stopped. A fifth may be away, and the best of ten minutes
+        # counts, so restarts and rollouts do not read as an outage. Worlds are
+        # added up within one pod, since a rollout briefly runs two that each
+        # report the same units.
+        - record: status:crew_lab:ok
+          expr: |
+            (
+              max(
+                sum by (pod) (
+                  max_over_time(crew_fleet_units_online{namespace="jdwillmsen-prd"}[10m])
+                  and crew_fleet_units_online{namespace="jdwillmsen-prd"}
+                )
+              )
+              >= bool
+              0.8 * count(max by (unit) (crew_fleet_unit_state{namespace="jdwillmsen-prd", state="stopped"}) == 0)
+            )
+            *
+            (
+              max(
+                max_over_time(probe_success{target="crew-console-prd-page"}[5m])
+                and probe_success{target="crew-console-prd-page"}
+              )
+              == bool 1
+            )
+
+        # Two proofs that a query works. The health page of one app answers UP
+        # only after that app runs a query through its own credentials, and the
+        # primary's exporter publishes database sizes only after querying them.
+        - record: status:databases:ok
+          expr: |
+            (
+              max(
+                max_over_time(probe_success{target="usersrole-prd-ingress"}[5m])
+                and probe_success{target="usersrole-prd-ingress"}
+              )
+              == bool 1
+            )
+            *
+            group(
+              cnpg_pg_database_size_bytes{namespace="database", pod=~"platform-postgresql-cluster-prd-[0-9]+"}
+              and on (pod) (cnpg_pg_replication_in_recovery{namespace="database"} == 0)
+              and on (pod) (cnpg_collector_last_collection_error{namespace="database"} == 0)
+            )
+
+        # Deliberately coarse: a quorum of API servers, at most one node not
+        # Ready, and the gateway answering.
+        - record: status:platform:ok
+          expr: |
+            (
+              sum(max_over_time(up{job="apiserver"}[5m]) and up{job="apiserver"})
+              >= bool 2
+            )
+            *
+            (
+              sum(
+                max_over_time(kube_node_status_condition{condition="Ready", status="true"}[5m])
+                and kube_node_status_condition{condition="Ready", status="true"}
+              )
+              >= bool
+              count(kube_node_status_condition{condition="Ready", status="true"}) - 1
+            )
+            *
+            (
+              max(
+                max_over_time(probe_success{target="gateway-https-lb"}[5m])
+                and probe_success{target="gateway-https-lb"}
+              )
+              == bool 1
+            )
