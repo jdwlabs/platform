@@ -76,6 +76,14 @@ CASES = {
             "origin refused": (403, {}, "Invalid CORS request"),
         },
     },
+    "identity-service-prd-ingress": {
+        "good": (200, preflight("GET, POST, PUT, DELETE, HEAD, PATCH, OPTIONS"), ""),
+        "bad": {
+            "usersrole answering instead": (200, preflight("GET,POST,PUT,DELETE,HEAD,PATCH,OPTIONS"), ""),
+            "backend down": (503, {}, ""),
+            "origin refused": (403, {}, "Invalid CORS request"),
+        },
+    },
     "servicediscovery-prd-ingress": {
         "good": (200, {}, "Service is healthy"),
         "bad": {
