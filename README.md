@@ -105,6 +105,7 @@ The `jdwlabs.com` zone is hosted at Porkbun. Cluster-side records are covered in
 - [Tenant Model](docs/TENANT-MODEL.md)
 - [Onboarding Guide](docs/ONBOARDING.md)
 - [Status Page Incident and Maintenance Runbook](docs/STATUS-PAGE-RUNBOOK.md)
+- [Status signals sent to the public status page](docs/STATUS-SIGNALS.md)
 - [Observability: Dashboards-as-Code & Multi-Tenancy](docs/observability/DASHBOARDS-AND-MULTITENANCY.md) — design proposal
 - [Contributing](CONTRIBUTING.md)
 
