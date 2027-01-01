@@ -13,6 +13,13 @@
 # Adding a route means adding the cases that pin its position relative to its
 # siblings. A route with no case here is a route nothing defends.
 cases:
+  - name: a failing status page sender reaches the relay
+    labels:
+      alertname: StatusSignalsSenderFailing
+      severity: warning
+      namespace: status-signals
+    receivers: ['ai-sre']
+
   - name: a deletion waiting for confirmation reaches the relay and a person
     labels:
       alertname: ArgoCDDeletionWaiting

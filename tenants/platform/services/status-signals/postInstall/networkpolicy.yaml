@@ -1,0 +1,23 @@
+# The namespace's externalEgress allow covers the outside service on 443 and
+# excludes in-cluster ranges, so Prometheus gets its own narrow rule.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-egress
+  namespace: status-signals
+spec:
+  podSelector:
+    matchLabels: {app: status-signals}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - port: 9090
+          protocol: TCP

@@ -112,6 +112,14 @@ namespaces:
     enforce: true
     externalEgress: true
     noDatabaseMonitoringEgress: true
+  # Runs the sender for the public status page. Enforces the default tier so it
+  # reaches only Prometheus, DNS and outside hosts on 443.
+  - name: status-signals
+    quotaTier: platform
+    networkPolicy: default
+    enforce: true
+    externalEgress: true
+    noDatabaseMonitoringEgress: true
 
 project:
   elevated: true
@@ -562,6 +570,17 @@ services:
     repo: ""
     revision: ""
     namespace: pr-review
+    rawManifests: true
+    postInstall: false
+    syncWave: 6
+
+  # Wave 6: tells the outside status page which checks are good. Reads the
+  # verdicts kube-prometheus-stack records. Ships suspended.
+  - name: status-signals
+    chart: ""
+    repo: ""
+    revision: ""
+    namespace: status-signals
     rawManifests: true
     postInstall: false
     syncWave: 6
