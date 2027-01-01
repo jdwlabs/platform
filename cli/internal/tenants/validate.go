@@ -29,6 +29,9 @@ func ValidateFile(path string) error {
 	if err := checkObservabilityKeys(path, raw); err != nil {
 		return err
 	}
+	if err := checkServiceKeys(path, raw); err != nil {
+		return err
+	}
 	return validateTenant(path, &t)
 }
 
@@ -55,6 +58,42 @@ func checkObservabilityKeys(path string, raw []byte) error {
 	return rejectUnknownKeys(path, "observability.grafana", grafana, ObsGrafanaBlock{})
 }
 
+// checkServiceKeys rejects a service entry key the chart does not read. The
+// decoder above ignores case but the chart's templates do not: `syncwave` would
+// pass here and then stop generation, and `chartpath` would generate an
+// Application pointing at an empty chart.
+func checkServiceKeys(path string, raw []byte) error {
+	var doc struct {
+		Services []map[string]interface{} `json:"services"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return fmt.Errorf("parsing %s: %w", path, err)
+	}
+	known := modelledKeys(Service{})
+	byFold := map[string]string{}
+	for key := range known {
+		byFold[strings.ToLower(key)] = key
+	}
+	var problems []string
+	for i, entry := range doc.Services {
+		for key := range entry {
+			if known[key] {
+				continue
+			}
+			hint := "valid keys: " + strings.Join(sortedKeys(known), ", ")
+			if right, ok := byFold[strings.ToLower(key)]; ok {
+				hint = fmt.Sprintf("write it as %q", right)
+			}
+			problems = append(problems, fmt.Sprintf("services[%d]: unknown key %q (%s)", i, key, hint))
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	sort.Strings(problems)
+	return fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))
+}
+
 // Every unknown key at once, not the first: two typos in one block otherwise
 // take two edit-and-rerun cycles to find.
 func rejectUnknownKeys(path, prefix string, got map[string]interface{}, schema interface{}) error {
@@ -69,13 +108,17 @@ func rejectUnknownKeys(path, prefix string, got map[string]interface{}, schema i
 		return nil
 	}
 	sort.Strings(unknown)
-	valid := make([]string, 0, len(known))
-	for name := range known {
-		valid = append(valid, name)
-	}
-	sort.Strings(valid)
 	return fmt.Errorf("%s: unknown field(s) %s; valid under %s: %s",
-		path, strings.Join(unknown, ", "), prefix, strings.Join(valid, ", "))
+		path, strings.Join(unknown, ", "), prefix, strings.Join(sortedKeys(known), ", "))
+}
+
+func sortedKeys(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for key := range set {
+		out = append(out, key)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // modelledKeys reads the json tags the YAML decoder actually matches on, so a

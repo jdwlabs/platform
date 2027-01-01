@@ -3,6 +3,7 @@ package tenants
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -116,4 +117,60 @@ func contains(haystack, needle string) bool {
 		}
 	}
 	return false
+}
+
+// The chart reads these keys by exact name, so a spelling the decoder forgives
+// here still breaks generation.
+func TestValidate_ServiceKeys(t *testing.T) {
+	const entry = `name: demo
+brandColor: "#06b6d4"
+namespaces:
+  - name: demo
+services:
+  - name: svc
+    namespace: demo
+    repo: https://example.invalid
+    revision: "1"
+    chart: c
+    postInstall: false
+    syncWave: 0
+`
+	tests := []struct {
+		name string
+		doc  string
+		want string
+	}{
+		{"every key the chart reads", entry + "    chartPath: p\n    rawManifests: false\n", ""},
+		{"lower-case syncWave", strings.Replace(entry, "syncWave", "syncwave", 1), `unknown key "syncwave" (write it as "syncWave")`},
+		{"lower-case postInstall", strings.Replace(entry, "postInstall", "postinstall", 1), `write it as "postInstall"`},
+		{"capitalised revision", strings.Replace(entry, "revision", "Revision", 1), `write it as "revision"`},
+		{"lower-case chartPath", entry + "    chartpath: p\n", `write it as "chartPath"`},
+		{"lower-case rawManifests", entry + "    rawmanifests: true\n", `write it as "rawManifests"`},
+		{"unknown key", entry + "    syncWaves: 1\n", `unknown key "syncWaves" (valid keys: chart, chartPath,`},
+		{"two at once", entry + "    chartpath: p\n    extra: 1\n", `unknown key "extra"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "tenant.yaml")
+			if err := os.WriteFile(path, []byte(tc.doc), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			err := ValidateFile(path)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want error containing %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
+func TestValidate_RepoTenants(t *testing.T) {
+	if err := ValidateDir(filepath.Join("..", "..", "..", "tenants")); err != nil {
+		t.Fatal(err)
+	}
 }
