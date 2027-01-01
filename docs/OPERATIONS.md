@@ -2156,6 +2156,36 @@ and record a second, opposite hazard: the driver image runs from an unpinned
 `latest` tag, and upstream's announced next version drops REST support and
 requires 26.x. That one breaks provisioning with no commit in this repo.
 
+### Loki log retention alerts
+
+Loki's compactor marks chunks older than their retention period, and a sweeper
+deletes them two hours later. `LokiRetentionNotRunning`,
+`LokiRetentionDeletesBehind` and `LokiRetentionMetricMissing` mean old logs are
+not being removed, or that nobody could tell. The 32.2 GB volume fills at about
+0.17 GB a day, and `PVCUsageHigh` warns at 85%, so there are days to find the
+cause, not minutes.
+
+Read the log first:
+
+```
+kubectl logs -n monitoring platform-loki-0 -c loki --since=6h \
+  | grep -E 'failed to (apply retention|compact files|delete key|process marks)|mark processor|compactor'
+```
+
+Do not restart Loki repeatedly. Marks are kept on the volume, but after each
+start nothing is marked or deleted for at least ten minutes, and a restart also
+resets the six hour wait of `LokiRetentionDeletesBehind`.
+
+| Metric | What it means |
+|---|---|
+| `loki_compactor_apply_retention_last_successful_run_timestamp_seconds` | End of the last successful marking run. 0 from a start until the first run ends |
+| `loki_compactor_apply_retention_operation_total{status}` | Finished marking runs since the start, `success` or `failure` |
+| `loki_boltdb_shipper_compactor_running` | This instance holds the compactor role. Not that a run is in progress or succeeding |
+| `loki_boltdb_shipper_retention_sweeper_marker_files_current` | Files of marks older than the delay and not yet cleared. Newer files are not counted |
+| `loki_boltdb_shipper_retention_sweeper_marker_file_processing_current_time` | Creation time of the file the sweeper last started on, 0 when none is due. Failed deletes do not hold it back, the sweeper moves on |
+| `loki_boltdb_shipper_retention_sweeper_marker_files_deleted_total` | Files fully cleared since the start |
+| `loki_boltdb_shipper_retention_sweeper_chunk_deleted_duration_seconds_count{status}` | Chunk delete attempts: `success`, `notfound` (already gone) or `failure` |
+
 ## 9. Closing the Cilium managed-endpoint gap
 
 Cilium only manages a pod whose sandbox it created. Every pod that was already
