@@ -75,6 +75,15 @@ podLogsViaLoki:
   # the "no jobs found" cause) so a genuine scheduler failure, which carries a
   # different cause, still lands. Remove it once a Tempo release that demotes
   # the line is deployed.
+  #
+  # The last drop covers Loki asking its own compactor for a results cache
+  # generation number and being refused, because log deletion is disabled for
+  # every tenant. Nothing remembers the refusal, so each part of each search
+  # logs a warning and an error, and no setting stops the question while the
+  # deletion API stays closed. Both patterns match the whole line, so the same
+  # call failing for any other cause, and a search log quoting these words, are
+  # kept. Remove it once a Loki release that answers with an empty number is
+  # deployed.
   extraLogProcessingStages: |
     stage.match {
       selector            = "{namespace=~\"jdwillmsen-.*\", container=~\".*minecraft-bedrock\"} |= \"[Scripting] MCMAP1 \""
@@ -85,6 +94,16 @@ podLogsViaLoki:
       selector            = "{namespace=\"monitoring\", container=\"tempo\"} |= \"level=error\" |= \"error calling scheduler\" |= \"no jobs found\""
       action              = "drop"
       drop_counter_reason = "tempo_idle_compaction_poll"
+    }
+    stage.match {
+      selector            = "{namespace=\"monitoring\", container=\"loki\"} |~ `^level=warn ts=\\S+ caller=grpc_logging\\.go:\\d+ method=/grpc\\.Compactor/GetCacheGenNumbers duration=\\S+ msg=gRPC err=\"deletion is not available for this tenant\"$`"
+      action              = "drop"
+      drop_counter_reason = "loki_deletion_disabled_poll"
+    }
+    stage.match {
+      selector            = "{namespace=\"monitoring\", container=\"loki\"} |~ `^level=error ts=\\S+ caller=gennumber_loader\\.go:\\d+ msg=\"error loading cache generation numbers\" err=\"rpc error: code = Unknown desc = deletion is not available for this tenant\"$`"
+      action              = "drop"
+      drop_counter_reason = "loki_deletion_disabled_poll"
     }
     stage.tenant {
       label = "tenant_id"
