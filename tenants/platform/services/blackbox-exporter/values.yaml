@@ -99,11 +99,11 @@ config:
         valid_status_codes: [200]
         fail_if_body_not_matches_regexp:
           - '<title>Crew control</title>'
-    # profile-service has no anonymous success answer on its public paths, and
-    # usersrole refuses a signed-out GET identically, so that would pass with
-    # the route gone. A CORS preflight differs: profile-service lists the
-    # allowed methods with a space after each comma, usersrole without. It
-    # changes nothing, and it does not show that the database is reachable.
+    # profile-service and identity-service have no anonymous success answer on
+    # their public paths, and usersrole refuses a signed-out GET identically, so
+    # that would pass with the route gone. A CORS preflight differs: the two
+    # list the allowed methods with a space after each comma, usersrole without.
+    # It changes nothing, and it does not show that the database is reachable.
     public_profiles_preflight:
       prober: http
       timeout: 5s
@@ -322,6 +322,13 @@ serviceMonitor:
       module: public_profiles_preflight
       additionalMetricsRelabels:
         app: profile-service
+        env: prd
+    - name: identity-service-prd-ingress
+      url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/api/users"
+      hostname: usersrole.prd.jdwlabs.com
+      module: public_profiles_preflight
+      additionalMetricsRelabels:
+        app: identity-service
         env: prd
     - name: servicediscovery-prd-ingress
       url: "https://platform-gateway-nginx.nginx-gateway.svc.cluster.local/health"
