@@ -3,10 +3,20 @@
   "description": [
     "Renovate is the single owner of dependency updates for this repo; keep repository-level (UI) Dependabot disabled.",
     "Covers: Go modules (cli/), Helm chart dependencies (helm-charts/*/Chart.yaml), GitHub Actions pins, and chart revision pins in tenants/*/tenant.yaml and tools/gateway-api-crd-pin.yaml via the custom regex managers below.",
+    "ignorePaths repeats the recommended preset's list without **/tests/**, so that the test module under tests/ is updated.",
     "Tenant service entries with chart: \"\" (git-sourced or vendored via chartPath) are intentionally not matched — only registry-backed chart pins are updated."
   ],
   "extends": ["github>jdwlabs/.github"],
   "postUpdateOptions": ["gomodTidy"],
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/__fixtures__/**"
+  ],
   "packageRules": [
     {
       "description": "Argo CD chart 10.11.1 (Argo CD v3.5.6) crash-loops the repo-server: the metrics port never binds and the probes kill the pod. Held below 10.11.0 until a chart with a fixed Argo CD ships; lift this rule then.",

@@ -245,6 +245,10 @@ jobs:
       - uses: azure/setup-helm@v5.1.0
         with:
           version: v4.3.3
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version-file: tests/tenant-envelope/appset/go.mod
+          cache-dependency-path: tests/tenant-envelope/appset/go.sum
       # Through bash, not by path: a commit made through the contents API
       # cannot carry a file mode, and a runner that arrived non-executable
       # would fail here on every pull request for a reason no diff shows.

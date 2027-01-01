@@ -27,6 +27,11 @@ if ! command -v helm >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! command -v go >/dev/null 2>&1; then
+  echo "go not found: https://go.dev/doc/install" >&2
+  exit 1
+fi
+
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -377,3 +382,6 @@ PY
 
 python3 "$REPO_ROOT/tests/tenant-envelope/projects.py" "$REPO_ROOT"
 python3 "$REPO_ROOT/tests/tenant-envelope/template_patch.py" "$REPO_ROOT"
+# -count=1: the chart and tenant files sit outside the module, so a cached
+# result would survive a change to them.
+(cd "$REPO_ROOT/tests/tenant-envelope/appset" && go test -count=1 ./...)

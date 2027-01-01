@@ -12,7 +12,9 @@ metadata:
 spec:
   goTemplate: true
   goTemplateOptions:
-    - "missingkey=zero"
+    # An entry with a missing field has to stop generation: rendered as empty it
+    # would rewrite a running Application. Optional fields are read with `get`.
+    - "missingkey=error"
   generators:
     - list:
         elements: {{ .Values.services | toJson }}
@@ -116,12 +118,12 @@ spec:
   templatePatch: |
     spec:
       sources:
-        {{ "{{-" }} if .rawManifests {{ "}}" }}
+        {{ "{{-" }} if get . "rawManifests" {{ "}}" }}
         - repoURL: {{ .Values._platform.repoURL }}
           targetRevision: {{ .Values._platform.revision }}
           path: tenants/{{ .Values.name }}/services/{{ "{{" }} .name {{ "}}" }}/postInstall
         {{ "{{-" }} else {{ "}}" }}
-        {{ "{{-" }} if .chartPath {{ "}}" }}
+        {{ "{{-" }} if get . "chartPath" {{ "}}" }}
         - repoURL: '{{ "{{" }} .repo {{ "}}" }}'
           path: '{{ "{{" }} .chartPath {{ "}}" }}'
           targetRevision: '{{ "{{" }} .revision {{ "}}" }}'
