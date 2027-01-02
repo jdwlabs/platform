@@ -59,7 +59,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the Minecraft world"
+              resolved_summary: "The nightly FWB backup is scheduled again"
+              action: "Ask whether it was paused on purpose. If not, have it switched on again in the deployment repo (a change by hand is undone at once)."
+              summary: "No nightly FWB backup is scheduled: the world is not being copied"
               description: "The CronJob jdwillmsen-minecraft-fwb-prd-backup is either suspended, deleted, or was never created in jdwillmsen-prd. Nothing is copying the world, and the backup exporter goes on publishing whatever it last read, so the freshness gauges say nothing about it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the backup is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       # The old switch, in the same fixture, saying nothing. This assertion is
@@ -82,7 +84,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the Minecraft world"
+              resolved_summary: "The nightly FWB backup is scheduled again"
+              action: "Ask whether it was paused on purpose. If not, have it switched on again in the deployment repo (a change by hand is undone at once)."
+              summary: "No nightly FWB backup is scheduled: the world is not being copied"
               description: "The CronJob jdwillmsen-minecraft-fwb-prd-backup is either suspended, deleted, or was never created in jdwillmsen-prd. Nothing is copying the world, and the backup exporter goes on publishing whatever it last read, so the freshness gauges say nothing about it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the backup is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -115,7 +119,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the Minecraft world"
+              resolved_summary: "The nightly FWB backup is scheduled again"
+              action: "Ask whether it was paused on purpose. If not, have it switched on again in the deployment repo (a change by hand is undone at once)."
+              summary: "No nightly FWB backup is scheduled: the world is not being copied"
               description: "The CronJob jdwillmsen-minecraft-fwb-prd-backup is either suspended, deleted, or was never created in jdwillmsen-prd. Nothing is copying the world, and the backup exporter goes on publishing whatever it last read, so the freshness gauges say nothing about it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the backup is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -195,7 +201,9 @@ tests:
               tenant: jdwillmsen
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No backup freshness signal exists for the Minecraft world"
+              resolved_summary: "FWB backups are reporting again"
+              action: "Check that the backup reporter is running and being collected."
+              summary: "Nothing is reporting on FWB backups"
               description: "No freshness signal exists for the Minecraft world backup. It is not merely stale — nothing is reporting on it at all, so every other backup alert for it is silent too. Check the backup exporter Deployment and its ServiceMonitor in jdwillmsen-prd."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 65m
@@ -221,7 +229,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the Minecraft world"
+              resolved_summary: "The nightly FWB backup is scheduled again"
+              action: "Ask whether it was paused on purpose. If not, have it switched on again in the deployment repo (a change by hand is undone at once)."
+              summary: "No nightly FWB backup is scheduled: the world is not being copied"
               description: "The CronJob jdwillmsen-minecraft-fwb-prd-backup is either suspended, deleted, or was never created in jdwillmsen-prd. Nothing is copying the world, and the backup exporter goes on publishing whatever it last read, so the freshness gauges say nothing about it. Check the CronJob and that ArgoCD has the tenant's deployment repo synced. If the backup is being retired deliberately, delete this rule in the same change — it exists to force that decision, not to be silenced."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 65m
@@ -237,6 +247,8 @@ tests:
               tenant: jdwillmsen
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "No backup freshness signal exists for the Minecraft world"
+              resolved_summary: "FWB backups are reporting again"
+              action: "Check that the backup reporter is running and being collected."
+              summary: "Nothing is reporting on FWB backups"
               description: "No freshness signal exists for the Minecraft world backup. It is not merely stale — nothing is reporting on it at all, so every other backup alert for it is silent too. Check the backup exporter Deployment and its ServiceMonitor in jdwillmsen-prd."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"

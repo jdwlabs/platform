@@ -40,6 +40,8 @@ cluster:
       excludeRules:
         - CNPGClusterHACritical
         - CNPGClusterHAWarning
+        # Copied to rules-cnpg.yaml to carry plain message texts.
+        - CNPGClusterOffline
 
   affinity:
     # topologyKey: kubernetes.io/hostname because this homelab has no zone labels

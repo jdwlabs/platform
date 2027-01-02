@@ -59,7 +59,9 @@ tests:
               tenant: jdwillmsen
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
             exp_annotations:
-              summary: "The Minecraft world backup has been unobserved for multiple backup intervals"
+              resolved_summary: "FWB backups can be checked again"
+              action: "Read the backup reporter's log for why it cannot see the archive."
+              summary: "Nobody can see whether the FWB backups are good (the backups themselves may still run)"
               description: >-
                 backup_state_reported has read 0 for over twice jdwillmsen-minecraft-fwb-prd-backup's own freshness
                 budget, and the CronJob has completed at least one successful run in that time — so this is not an

@@ -56,7 +56,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Host {{ $labels.host }} drive {{ $labels.device }} reports a fault"
+            action: "Check a fresh backup of that server's data exists, then read the drive's health values."
+            summary: "A server's only drive reports a fault and may fail"
+            resolved_summary: "No new drive fault is reported. The drive was not repaired; ask first"
             description: >-
               {{ $sel := printf "{host=%q,device=%q}" $labels.host $labels.device -}}
               Wear

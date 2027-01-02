@@ -1,0 +1,155 @@
+# Upstream rules come with a chart and cannot be edited here; they are not checked.
+upstream:
+  - kube-prometheus-stack:alertmanager
+  - kube-prometheus-stack:configReloaders
+  - kube-prometheus-stack:general
+  - kube-prometheus-stack:kubeApiserverAvailability
+  - kube-prometheus-stack:kubeApiserverBurnrate
+  - kube-prometheus-stack:kubeApiserverHistogram
+  - kube-prometheus-stack:kubeApiserverSlos
+  - kube-prometheus-stack:kubelet
+  - kube-prometheus-stack:kubePrometheusGeneral
+  - kube-prometheus-stack:kubePrometheusNodeRecording
+  - kube-prometheus-stack:kubernetesApps
+  - kube-prometheus-stack:kubernetesResources
+  - kube-prometheus-stack:kubernetesStorage
+  - kube-prometheus-stack:kubernetesSystem
+  - kube-prometheus-stack:kubeStateMetrics
+  - kube-prometheus-stack:network
+  - kube-prometheus-stack:node
+  - kube-prometheus-stack:nodeExporterAlerting
+  - kube-prometheus-stack:nodeExporterRecording
+  - kube-prometheus-stack:prometheus
+  - kube-prometheus-stack:prometheusOperator
+  - kube-prometheus-stack:etcd
+  - kube-prometheus-stack:kubeControllerManager
+  - kube-prometheus-stack:kubeSchedulerAlerting
+  - kube-prometheus-stack:kubeSchedulerRecording
+  - helm-charts/litellm-helm/charts/postgresql/templates/prometheusrule.yaml
+  - helm-charts/litellm-helm/charts/redis/templates/prometheusrule.yaml
+
+# Critical rules of ours without their own texts. Each is due to be removed or
+# merged, or its file is being rewritten elsewhere. Only shrinks.
+critical_without_texts:
+  - CNPGClusterDown
+  - CNPGClusterHACritical
+  - JdwillmsenMinecraftServerHealthSignalAbsent
+  - RepoCiWorkflowFailingOnMainWeek
+
+# Critical chart rules without their own texts, all due to be removed or merged.
+# They come from rendering the charts, which this check does not do, so keep
+# the list by hand. A name with a release in brackets has texts elsewhere.
+chart_critical_without_texts:
+  - AlertmanagerClusterCrashlooping
+  - AlertmanagerClusterDown
+  - AlertmanagerClusterFailedToSendAlerts
+  - AlertmanagerConfigInconsistent
+  - AlertmanagerMembersInconsistent
+  - CNPGClusterHighConnectionsCritical
+  - CNPGClusterLogicalReplicationErrorsCritical
+  - CNPGClusterLogicalReplicationLaggingCritical
+  - CNPGClusterLogicalReplicationStoppedCritical
+  - CNPGClusterLowDiskSpaceCritical (postgresql-cluster-non)
+  - CNPGClusterPhysicalReplicationLagCritical (postgresql-cluster-non)
+  - CNPGInstanceMetricsAbsent (postgresql-cluster-non)
+  - KubeClientCertificateExpiration
+  - KubeStateMetricsShardingMismatch
+  - KubeStateMetricsShardsMissing
+  - KubeletClientCertificateExpiration
+  - KubeletServerCertificateExpiration
+  - PrometheusErrorSendingAlertsToAnyAlertmanager
+  - PrometheusRemoteStorageFailures
+  - PrometheusRemoteWriteBehind
+  - etcdGRPCRequestsSlow
+  - etcdHighFsyncDurations
+
+# Our warning rules that still have no "what to do" line, because the operations
+# guide has no clear first step for them. Their message says "Open the runbook".
+no_action:
+  - AdminPageSwitchCannotWriteRoutes
+  - AiSreRelayInvestigatingNothing
+  - AiSreRelayJiraWritesFailing
+  - AiSreRelayRemediationsRejected
+  - ArgoCDAppNotSynced
+  - ArgoCDAppSetNotUpToDate
+  - ArgoCDDeletionWaiting
+  - ArgoCDSyncFailing
+  - BackupArtifactNotQuiesced
+  - BackupArtifactSizeMissing
+  - BackupBudgetMissing
+  - BackupDriveQuotaMissing
+  - BackupDriveQuotaStale
+  - BackupFreshnessSignalMissing
+  - BackupStateNeverReported
+  - CNPGClusterHAWarning
+  - CNPGClusterInstancesOnSameNode
+  - CNPGLongRunningTransaction
+  - CNPGReplicationLag
+  - CNPGReplicationSlotInactive
+  - CNPGWALArchiveFailing
+  - CNPGWALVolumeUsageHigh
+  - CertManagerNotReady
+  - CertificateExpiringSoon
+  - CronJobFailingIntermittently
+  - CronJobHasNotSucceededRecently
+  - CronJobLastRunDidNotSucceed
+  - CronJobNeverSucceeded
+  - DotablazeTechResourceQuotaNearLimit
+  - HardwareHostMetricsDown
+  - HardwareHostMetricsMissing
+  - HardwareHostNvmeTemperatureHigh
+  - HardwareHostNvmeWearMetricsMissing
+  - HardwareHostTemperatureElevated
+  - HardwareHostTemperatureHigh
+  - HardwareHostTemperatureMissing
+  - HypervisorMemoryHigh
+  - HypervisorMemoryPressure
+  - JdwillmsenMinecraftActorParkedLong
+  - JdwillmsenMinecraftAfkBotsDegraded
+  - JdwillmsenMinecraftPresenceStale
+  - JdwillmsenMinecraftServerRestarted
+  - JdwillmsenMinecraftVersionCheckStale
+  - JdwillmsenMinecraftVolumeNearFull
+  - JdwlabsResourceQuotaNearLimit
+  - KubeJobFailed
+  - KubeMemoryOvercommit
+  - LokiErrorBudgetBurnSlow
+  - LokiIngestionRateDropped
+  - LokiRetentionDeletesBehind
+  - LokiRetentionMetricMissing
+  - LokiRetentionNotRunning
+  - LonghornInstanceManagerRecreated
+  - LonghornManagerOOMKilled
+  - LonghornNodeStorageLow
+  - LonghornVolumeUsageHigh
+  - NginxGatewayFabricReconcileErrorsHigh
+  - NodeKernelBlockIOError
+  - NodeKernelISCSISessionRecovery
+  - NodeKernelLogsMissing
+  - NodeKernelOOMKill
+  - NodeMemoryHigh
+  - NodePageCacheThrashing
+  - PVCUsageHigh
+  - PublicGamePageProbeFailed
+  - PublicGamePageProbeStale
+  - RepoCiWorkflowFailingOnMain
+  - RepoHealthExporterRefreshFailing
+  - RepoHealthExporterStale
+  - StatusSignalsSenderFailing
+  - TempoNoSpansReceived
+  - TrueNASCPUMetricsMissing
+  - TrueNASCPUPackageHot
+  - TrueNASDiskSMARTWarning
+  - TrueNASDiskTemperatureHigh
+  - TrueNASExporterCollectorFailing
+  - TrueNASExporterLoginFailing
+  - TrueNASGraphiteExporterDown
+  - TrueNASMemoryAvailableLow
+  - TrueNASNFSBadRPCCalls
+  - TrueNASPoolCapacityHigh
+  - TrueNASPoolDegraded
+  - TrueNASUnexpectedReboot
+  - VaultDegraded
+  - VllmDown
+  - VllmDriftCheckStale
+  - VllmServingDrift

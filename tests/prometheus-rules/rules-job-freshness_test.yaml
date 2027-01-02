@@ -71,7 +71,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup produced an empty artifact"
+              resolved_summary: "The newest backup has content again"
+              action: "Read the job log and keep all earlier backups."
+              summary: "The newest backup is empty"
               description: "The most recent artifact for jdwillmsen-minecraft-fwb-prd-backup is zero bytes. The job completed successfully and wrote nothing."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       # An empty artifact store is also stale, by design.
@@ -83,7 +85,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for jdwillmsen-minecraft-fwb-prd-backup is 2d 1h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -114,7 +118,9 @@ tests:
               backup_job: db-backup
               artifact: base
             exp_annotations:
-              summary: "Backup db-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for db-backup is 2d 1h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
           - exp_labels:
@@ -122,7 +128,9 @@ tests:
               backup_job: db-backup
               artifact: wal
             exp_annotations:
-              summary: "Backup db-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for db-backup is 2d 1h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -154,7 +162,9 @@ tests:
               backup_job: mixed-backup
               artifact: hourly
             exp_annotations:
-              summary: "Backup mixed-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for mixed-backup is 3h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -337,7 +347,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup produced an empty artifact"
+              resolved_summary: "The newest backup has content again"
+              action: "Read the job log and keep all earlier backups."
+              summary: "The newest backup is empty"
               description: "The most recent artifact for jdwillmsen-minecraft-fwb-prd-backup is zero bytes. The job completed successfully and wrote nothing."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 49h
@@ -348,7 +360,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for jdwillmsen-minecraft-fwb-prd-backup is 2d 1h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 49h
@@ -530,7 +544,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup produced an empty artifact"
+              resolved_summary: "The newest backup has content again"
+              action: "Read the job log and keep all earlier backups."
+              summary: "The newest backup is empty"
               description: "The most recent artifact for jdwillmsen-minecraft-fwb-prd-backup is zero bytes. The job completed successfully and wrote nothing."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       # A producer that has reported is never a candidate for the unknown-state
@@ -563,7 +579,9 @@ tests:
               backup_job: jdwillmsen-minecraft-fwb-prd-backup
               artifact: world
             exp_annotations:
-              summary: "Backup jdwillmsen-minecraft-fwb-prd-backup has produced no fresh artifact"
+              resolved_summary: "The backup is fresh again"
+              action: "Check the backup job's last runs, then the stored files. Delete no old backup."
+              summary: "A backup is too old; recent data could not be restored"
               description: "Last verified artifact for jdwillmsen-minecraft-fwb-prd-backup is 2d 1h 0m 0s old, past the freshness budget the job publishes for itself."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -599,6 +617,8 @@ tests:
               severity: critical
               backup_job: postgres-backup
             exp_annotations:
-              summary: "Backup postgres-backup produced an empty artifact"
+              resolved_summary: "The newest backup has content again"
+              action: "Read the job log and keep all earlier backups."
+              summary: "The newest backup is empty"
               description: "The most recent artifact for postgres-backup is zero bytes. The job completed successfully and wrote nothing."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"

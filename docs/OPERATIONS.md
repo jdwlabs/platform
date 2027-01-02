@@ -1386,8 +1386,16 @@ independent senders on unrelated schedules:
 
 | Sender | Carries | Timing |
 |---|---|---|
-| Alertmanager `discord` receiver | the raw alert — labels, summary, runbook link | Alertmanager's `group_wait`/`repeat_interval` (30s / 4h; 24h for `jdwillmsen` warnings) |
+| Alertmanager `discord` receiver | severity, summary, where, `action`, start time, links; no labels (template in `alertmanager-templates-configmap.yaml`) | Alertmanager's `group_wait`/`repeat_interval` (30s / 4h; 24h for `jdwillmsen` warnings) |
 | `ai-sre` relay's own Discord post | **the Holmes RCA**, plus any Jira ticket and gated PR it opened | whenever the investigation finishes, and only once per dedupe window |
+
+Every critical or warning rule of ours needs `summary`, `runbook_url` and
+`action` (the one first step, or "nothing yet"). `resolved_summary` is an
+optional all-clear sentence. `tests/alert-annotations/` enforces the first three
+and lists the rules that have no `action` yet.
+For a data-loss alert the relay reads the first number in `summary` as the
+alert's value, unless a `value` annotation is set: when rewording such a summary,
+keep the value as its first number.
 
 The RCA is only ever in the relay's message. The Alertmanager one arrives
 first and is the page; the relay one arrives later and is the analysis.

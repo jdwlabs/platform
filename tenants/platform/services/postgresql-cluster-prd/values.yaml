@@ -55,6 +55,11 @@ cluster:
         - CNPGClusterHACritical
         - CNPGClusterHAWarning
         - CNPGClusterInstancesOnSameNode
+        # Copied to rules-cnpg.yaml to carry plain message texts.
+        - CNPGClusterOffline
+        - CNPGInstanceMetricsAbsent
+        - CNPGClusterLowDiskSpaceCritical
+        - CNPGClusterPhysicalReplicationLagCritical
 
   affinity:
     # topologyKey: kubernetes.io/hostname because this homelab has no zone labels

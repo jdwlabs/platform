@@ -33,7 +33,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Microsoft is rejecting the Minecraft chat agent's sign-in: a human must act on the account"
+              resolved_summary: "No new refused sign-in of the FWB chat helper in the last while. Check that it is in the game."
+              action: "Follow the sign-in runbook. Only the owner can sign in to that account."
+              summary: "Microsoft refuses the chat helper's sign-in; the owner must act"
               description: >-
                 Microsoft has rejected the login of the chat agent behind jdwillmsen-minecraft-fwb-prd-server-agent
                 3 times in the last forty minutes. Retrying cannot fix this. Follow
@@ -104,7 +106,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Microsoft is rejecting the Minecraft chat agent's sign-in: a human must act on the account"
+              resolved_summary: "No new refused sign-in of the FWB chat helper in the last while. Check that it is in the game."
+              action: "Follow the sign-in runbook. Only the owner can sign in to that account."
+              summary: "Microsoft refuses the chat helper's sign-in; the owner must act"
               description: >-
                 Microsoft has rejected the login of the chat agent behind jdwillmsen-minecraft-fwb-prd-server-agent
                 3 times in the last forty minutes. Retrying cannot fix this. Follow
@@ -133,7 +137,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Microsoft is rejecting the Minecraft chat agent's sign-in: a human must act on the account"
+              resolved_summary: "No new refused sign-in of the FWB chat helper in the last while. Check that it is in the game."
+              action: "Follow the sign-in runbook. Only the owner can sign in to that account."
+              summary: "Microsoft refuses the chat helper's sign-in; the owner must act"
               description: >-
                 Microsoft has rejected the login of the chat agent behind jdwillmsen-minecraft-fwb-prd-server-agent
                 3 times in the last forty minutes. Retrying cannot fix this. Follow

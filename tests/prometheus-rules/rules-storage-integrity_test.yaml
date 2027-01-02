@@ -1,0 +1,94 @@
+# The read-only disk and staging alerts only carry an address, which the
+# message drops: their texts must look the server's name up.
+rule_files:
+- rules/storage-integrity-rules.yaml
+evaluation_interval: 1m
+tests:
+- interval: 1m
+  name: the server is named by looking up its address
+  input_series:
+  - series: node_filesystem_readonly{instance="192.0.2.10:9100",job="node-exporter",device="/dev/sdc",mountpoint="/var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount"}
+    values: 1+0x30
+  - series: csi_operations_seconds_count{instance="192.0.2.10:10250",driver_name="nfs",method_name="/csi.v1.Node/NodeStageVolume",grpc_status_code="Internal"}
+    values: 0+1x30
+  - series: node_uname_info{instance="192.0.2.10:9100",nodename="worker-a",job="node-exporter"}
+    values: 1+0x30
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: FilesystemReadOnly
+    exp_alerts:
+    - exp_labels:
+        instance: 192.0.2.10:9100
+        job: node-exporter
+        device: /dev/sdc
+        mountpoint: /var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount
+        severity: critical
+      exp_annotations:
+        action: "Find the app using that disk, then open the runbook. If it is a Minecraft server, do not stop, restart or delete it: the world must be copied first."
+        summary: A data disk on worker-a became read-only; an app cannot save
+        resolved_summary: The disk on worker-a is no longer reported read-only. Check that the app
+          can save
+        object: worker-a
+        description: /var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount on 192.0.2.10:9100 (/dev/sdc)
+          is mounted read-only. Writes to the workload using it are failing with EROFS.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs
+  - eval_time: 25m
+    alertname: CSIVolumeStagingFailing
+    exp_alerts:
+    - exp_labels:
+        instance: 192.0.2.10:10250
+        driver_name: nfs
+        method_name: /csi.v1.Node/NodeStageVolume
+        severity: critical
+      exp_annotations:
+        summary: An app cannot attach its data disk on worker-a and is stuck (nfs)
+        action: "Read the storage driver log on that server to find the volume. Do not stop, restart or delete a Minecraft server: its world must be copied first."
+        resolved_summary: No new failed disk attach on worker-a in the last while
+        object: worker-a
+        description: /csi.v1.Node/NodeStageVolume on 192.0.2.10:10250 has been failing for 15m at 16.67m/s.
+          A workload there is stuck without its volume; the metric does not name which one. If the driver
+          runs fsck on stage, the filesystem likely needs manual repair.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs
+- interval: 1m
+  name: no node_uname_info leaves the texts readable
+  input_series:
+  - series: node_filesystem_readonly{instance="192.0.2.10:9100",job="node-exporter",device="/dev/sdc",mountpoint="/var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount"}
+    values: 1+0x30
+  - series: csi_operations_seconds_count{instance="192.0.2.10:10250",driver_name="nfs",method_name="/csi.v1.Node/NodeStageVolume",grpc_status_code="Internal"}
+    values: 0+1x30
+  alert_rule_test:
+  - eval_time: 25m
+    alertname: FilesystemReadOnly
+    exp_alerts:
+    - exp_labels:
+        instance: 192.0.2.10:9100
+        job: node-exporter
+        device: /dev/sdc
+        mountpoint: /var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount
+        severity: critical
+      exp_annotations:
+        action: "Find the app using that disk, then open the runbook. If it is a Minecraft server, do not stop, restart or delete it: the world must be copied first."
+        summary: A data disk on a server became read-only; an app cannot save
+        resolved_summary: The disk on a server is no longer reported read-only. Check that
+          the app can save
+        object: ''
+        description: /var/lib/kubelet/plugins/kubernetes.io/csi/d/abc/globalmount on 192.0.2.10:9100 (/dev/sdc)
+          is mounted read-only. Writes to the workload using it are failing with EROFS.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs
+  - eval_time: 25m
+    alertname: CSIVolumeStagingFailing
+    exp_alerts:
+    - exp_labels:
+        instance: 192.0.2.10:10250
+        driver_name: nfs
+        method_name: /csi.v1.Node/NodeStageVolume
+        severity: critical
+      exp_annotations:
+        summary: An app cannot attach its data disk on a server and is stuck (nfs)
+        action: "Read the storage driver log on that server to find the volume. Do not stop, restart or delete a Minecraft server: its world must be copied first."
+        resolved_summary: No new failed disk attach on a server in the last while
+        object: ''
+        description: /csi.v1.Node/NodeStageVolume on 192.0.2.10:10250 has been failing for 15m at 16.67m/s.
+          A workload there is stuck without its volume; the metric does not name which one. If the driver
+          runs fsck on stage, the filesystem likely needs manual repair.
+        runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs

@@ -26,6 +26,8 @@ data:
             labels:
               severity: critical
             annotations:
-              summary: "No Vault audit lines for 10 minutes"
+              summary: "The password store's activity log has gone quiet"
+              action: "Check the password store answers and that log collection on its server works."
+              resolved_summary: "The password store's activity log is recording again"
               description: "Audit lines arrived from Vault within the last day but none in the last 10m. Either Vault is not completing requests or its log output is not reaching Loki; check that requests return and that log collection on its nodes is healthy."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"

@@ -85,7 +85,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "AI-SRE relay has processed no alerts while alerts are firing"
+            action: "Check the ai-sre receiver in Alertmanager and the relay's token; the relay log shows refused deliveries."
+            summary: "Alerts are not reaching the automatic helpers"
+            resolved_summary: "Alerts reach the automatic helpers again"
             description: "The relay has neither investigated nor deduplicated an alert in 6h, while critical/warning alerts kept firing. Alerts are not reaching it, or it is not handling them. Automated remediation is stopped and warnings now reach nobody — read them from the Alertmanager UI."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
@@ -166,6 +168,8 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "AI-SRE relay metrics are not being scraped"
+            action: "Check the relay is running and that its metrics target still exists."
+            summary: "Cannot see whether the alert helper is working"
+            resolved_summary: "The alert helper's status reports again"
             description: "Prometheus has not scraped ai-sre-relay for 15m, or the target has vanished from service discovery. Every other relay alert is keyed on these counters and is blind until this is fixed."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

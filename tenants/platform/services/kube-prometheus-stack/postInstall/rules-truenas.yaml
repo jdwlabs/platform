@@ -145,7 +145,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS {{ $labels.host }} CPU package at {{ $value }}C — power-off imminent"
+            action: "Check the NAS fan and whether a disk check is running; pausing the check buys minutes."
+            summary: "The NAS is overheating and may switch off"
+            resolved_summary: "The NAS no longer reports overheating. Check that it is still switched on"
             description: >-
               The CPU package on {{ $labels.host }} has held above 90C for 2m —
               the same ramp that preceded a hard power-off by nine minutes.
@@ -240,7 +242,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS metrics have stopped being accepted"
+            action: "Check the NAS is on and look at its reporting export setting."
+            summary: "No readings are arriving from the NAS"
+            resolved_summary: "Readings arrive from the NAS again"
             description: >-
               No Graphite sample from the NAS has matched the mapping for over
               15m. Either the NAS stopped pushing, or a TrueNAS upgrade renamed
@@ -336,7 +340,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS pool {{ $labels.pool }} is not ONLINE"
+            summary: "The NAS data pool is offline; apps lose their data"
+            action: "Read the pool status in the NAS screen; do not export, clear or replace anything yet."
+            resolved_summary: "The NAS data pool is no longer reported offline. Check its status"
             description: "ZFS pool {{ $labels.pool }} is faulted, suspended or otherwise not online. Every democratic-csi volume and the Loki chunk store on this pool are affected."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -368,7 +374,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS pool {{ $labels.pool }} above 95% full"
+            summary: "The NAS is almost full; saving will soon fail"
+            action: "See which datasets grew and ask the owner before deleting anything."
+            resolved_summary: "The NAS has room to save again"
             description: "Pool {{ $labels.pool }} (dataset {{ $labels.dataset }}) is {{ $value | humanizePercentage }} full and at real risk of failing writes. Free space or expand the pool now."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -393,7 +401,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS disk {{ $labels.disk }} at {{ $value }}C"
+            summary: "A NAS disk is too hot and may fail early"
+            action: "Check the fan and airflow for that bay."
+            resolved_summary: "A NAS disk is back to a safe temperature"
             description: "Disk {{ $labels.disk }} has read above 60C for 10m — real risk of an early failure. Check the fan and airflow for that bay now."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -433,7 +443,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS reports {{ $value }} disk(s) with a low SMART spare block reserve"
+            summary: "A NAS solid-state disk is running out of spare space"
+            action: "Open the NAS alert list to find the disk."
+            resolved_summary: "A NAS solid-state disk has spare space again"
             description: >-
               The NAS's own SMART check reports an SSD at or below 90% of its
               spare block reserve. Open the TrueNAS alert list to see which
@@ -477,7 +489,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS has {{ $value }} active {{ $labels.level }} alert(s) of class {{ $labels.klass }}"
+            summary: "The NAS reports a serious problem of its own: {{ $labels.klass }}"
+            action: "Read the alert text in the NAS screen."
+            resolved_summary: "That NAS problem is no longer reported"
             description: >-
               TrueNAS raised {{ $labels.klass }} at level {{ $labels.level }}.
               The alert text is in the TrueNAS alert list, not here; read it
@@ -516,7 +530,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS exporter cannot read anything from the NAS"
+            action: "Check the NAS is up and not being updated, then read the reader's log."
+            summary: "No NAS health checks are working"
+            resolved_summary: "NAS health checks are working again"
             description: >-
               truenas-prometheus-exporter is up, but every call to the TrueNAS
               middleware has failed for 15m, so pool, capacity, temperature and
@@ -555,7 +571,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS API-polling exporter is not scrapeable"
+            summary: "NAS health checks are down"
+            action: "Check the NAS reader is running and read its log."
+            resolved_summary: "NAS health checks are running again"
             description: "truenas-prometheus-exporter has been unscrapeable for 10m. Pool state, capacity, temperature and SMART alerting are blind until it recovers."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
@@ -572,7 +590,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "TrueNAS API-polling exporter has no accepted login"
+            action: "Read the exporter log. If the key was rejected, do not restart it."
+            summary: "The NAS health reader is not signed in"
+            resolved_summary: "The NAS health reader is signed in again"
             description: >-
               truenas-prometheus-exporter has no accepted login to the TrueNAS
               middleware: the dial failed or the key was rejected. A rejected key

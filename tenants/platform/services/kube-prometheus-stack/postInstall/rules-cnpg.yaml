@@ -13,6 +13,7 @@ spec:
           labels:
             severity: critical
           annotations:
+            action: "Check the state of the database cluster."
             summary: "CNPG instance {{ $labels.pod }} in cluster {{ $labels.cluster }} is down"
             description: "The PostgreSQL instance has been unreachable for more than 1 minute."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#3-postgresql-operations"
@@ -57,6 +58,7 @@ spec:
             namespace: database
             cnpg_cluster: platform-postgresql-cluster-prd
           annotations:
+            action: "Check the state of the database cluster."
             summary: "CNPG Cluster has no standby replicas!"
             description: >-
               CloudNativePG Cluster "{{ $labels.job }}" has no ready standby
@@ -133,3 +135,105 @@ spec:
               is invalidated and the replica must be recloned, as there is no WAL archive to catch up from. A
               slot that is not CNPG's own is a client that went away: drop it if nothing will reconnect.
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#3-postgresql-operations"
+    # Copies of cloudnative-pg/cluster chart rules, excluded in each release's
+    # values: the chart has no way to replace annotations alone. Expressions,
+    # durations and labels are the chart's; recheck them on a chart upgrade.
+    - name: cnpg-chart-postgresql-cluster-prd
+      rules:
+        - alert: CNPGClusterOffline
+          expr: |
+            (count(cnpg_collector_up{namespace="database",pod=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"}) OR on() vector(0)) == 0
+          for: 5m
+          labels:
+            cnpg_cluster: platform-postgresql-cluster-prd
+            namespace: database
+            severity: critical
+          annotations:
+            summary: "Live database is down: web apps cannot read or save anything"
+            action: "Check whether the database instances are running and read their logs; delete nothing."
+            resolved_summary: "The live database is up and web apps can use it"
+            description: |-
+              CloudNativePG Cluster "database/platform-postgresql-cluster-prd" has no ready instances.
+
+              Having an offline cluster means your applications will not be able to access the database, leading to
+              potential service disruption and/or data loss.
+            runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGClusterOffline.md"
+        - alert: CNPGInstanceMetricsAbsent
+          expr: |
+            up{namespace="database",pod=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"} == 0
+          for: 10m
+          labels:
+            cnpg_cluster: platform-postgresql-cluster-prd
+            namespace: database
+            severity: critical
+          annotations:
+            summary: "One live database copy stopped reporting its health"
+            action: "Read the logs of the database instance that stopped reporting; do not delete anything."
+            resolved_summary: "Every live database copy reports its health again"
+            description: |-
+              CloudNativePG instance "database/{{ $labels.pod }}" has had an unreachable metrics endpoint for 10 minutes, so its metrics exporter is hung.
+
+              The lag, HA and replication alerts all read from this exporter and will not fire while it is down. A hung exporter has previously coincided with a frozen standby, so physical replication may be stuck and unmonitored. Check the instance directly.
+            runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGInstanceMetricsAbsent.md"
+        - alert: CNPGClusterLowDiskSpaceCritical
+          # yamllint disable rule:line-length
+          expr: |
+            max(max by(persistentvolumeclaim) (1 - kubelet_volume_stats_available_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"} / kubelet_volume_stats_capacity_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"})) * 100 > 90 OR
+            max(max by(persistentvolumeclaim) (1 - kubelet_volume_stats_available_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$-wal"} / kubelet_volume_stats_capacity_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$-wal"})) * 100 > 90 OR
+            max(sum by (namespace,persistentvolumeclaim) (kubelet_volume_stats_used_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$-tbs.*"})
+                /
+                sum by (namespace,persistentvolumeclaim) (kubelet_volume_stats_capacity_bytes{namespace="database", persistentvolumeclaim=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$-tbs.*"})
+                *
+                on(namespace, persistentvolumeclaim) group_left(volume)
+                kube_pod_spec_volumes_persistentvolumeclaims_info{pod=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"}
+            ) * 100 > 90
+          # yamllint enable rule:line-length
+          for: 5m
+          labels:
+            cnpg_cluster: platform-postgresql-cluster-prd
+            namespace: database
+            severity: critical
+          annotations:
+            summary: "Live database disk is almost full; apps will stop saving data"
+            action: "Check which database volume is full and expand it; do not delete database files."
+            resolved_summary: "The live database has room to save data again"
+            description: |-
+              CloudNativePG Cluster "database/platform-postgresql-cluster-prd" is running extremely low on disk space. Check attached PVCs!
+            runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGClusterLowDiskSpaceCritical.md"
+        - alert: CNPGClusterPhysicalReplicationLagCritical
+          expr: |
+            max(cnpg_pg_replication_lag{namespace="database",pod=~"platform-postgresql-cluster-prd-([1-9][0-9]*)$"}) > 15
+          for: 5m
+          labels:
+            cnpg_cluster: platform-postgresql-cluster-prd
+            namespace: database
+            severity: critical
+          annotations:
+            summary: "A live database standby copy is falling behind"
+            action: "Nothing yet; if still there after 30 minutes, check disk and load on the server holding the lagging copy."
+            resolved_summary: "No live database copy is reported behind any more"
+            description: |-
+              CloudNativePG Cluster "database/platform-postgresql-cluster-prd" is experiencing a very high physical replication lag of {{ $value }}ms.
+
+              High replication lag indicates network issues, busy instances, slow queries or suboptimal configuration.
+            runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGClusterPhysicalReplicationLag.md"
+    - name: cnpg-chart-postgresql-cluster-non
+      rules:
+        - alert: CNPGClusterOffline
+          expr: |
+            (count(cnpg_collector_up{namespace="database",pod=~"platform-postgresql-cluster-non-([1-9][0-9]*)$"}) OR on() vector(0)) == 0
+          for: 5m
+          labels:
+            cnpg_cluster: platform-postgresql-cluster-non
+            namespace: database
+            severity: critical
+          annotations:
+            summary: "Test database is down: test apps cannot reach their data"
+            action: "Check whether the test database is running and read its last log lines."
+            resolved_summary: "The test database is up and test apps can reach it"
+            description: |-
+              CloudNativePG Cluster "database/platform-postgresql-cluster-non" has no ready instances.
+
+              Having an offline cluster means your applications will not be able to access the database, leading to
+              potential service disruption and/or data loss.
+            runbook_url: "https://github.com/cloudnative-pg/charts/blob/main/charts/cluster/docs/runbooks/CNPGClusterOffline.md"

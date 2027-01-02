@@ -57,7 +57,9 @@ tests:
               namespace: vault
               pod: platform-vault-0
             exp_annotations:
-              summary: "Vault requests are piling up on platform-vault-0"
+              resolved_summary: "No pile-up of password store requests is reported any more"
+              action: "Check the password store's log output is being read and its storage responds."
+              summary: "The password store is hanging; requests are piling up"
               description: "platform-vault-0 has had 15 requests in flight for over 2m, so clients may be hanging even though Vault reports healthy. Check that its log output is being read and that its storage responds."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
 
@@ -95,7 +97,9 @@ tests:
               job: platform-vault
               pod: platform-vault-0
             exp_annotations:
-              summary: "Vault instance platform-vault-0 does not answer its metrics scrape"
+              resolved_summary: "Monitoring gets answers from every password store copy"
+              action: "Check the password store still answers a status request."
+              summary: "A copy of the password store does not answer monitoring"
               description: "platform-vault-0 has not answered Prometheus for over 5m, so it may be hung, and the other Vault alerts cannot see it. Check that it still answers requests."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
 
@@ -116,7 +120,9 @@ tests:
               namespace: vault
               job: platform-vault
             exp_annotations:
-              summary: "Prometheus no longer watches Vault"
+              resolved_summary: "The password store is watched again"
+              action: "Check the password store's service and scrape setting still exist."
+              summary: "The password store is no longer being watched"
               description: "Prometheus has had no Vault scrape target for over 10m, so the other Vault metric alerts cannot fire. Check that the Vault Service and ServiceMonitor still exist and match."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
 

@@ -20,7 +20,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "No proven etcd backup is on record"
+            summary: "The cluster's core database has no proven backup"
+            action: "Check that pve1 is up, then read the last run of the etcd-daily timer on the devbox."
+            resolved_summary: "The cluster's core database has a proven backup"
             description: >-
               Nothing reports a proven etcd copy: the job never ran, its textfile is gone, or the host that
               holds the file is down. Treat etcd as not backed up until a run succeeds.
@@ -32,7 +34,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "A stored etcd copy no longer matches its checksum"
+            summary: "A stored backup of the cluster database is damaged or missing"
+            action: "Delete nothing; compare the stored copies on the NAS with their recorded checksums."
+            resolved_summary: "The stored cluster database backup checks out"
             description: >-
               {{ $value }} earlier etcd copies on the NAS differ from the checksum recorded when they were
               proven, or are gone. Expiry skipped them; look at the NAS before anything else is deleted there.
@@ -44,7 +48,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "The last etcd backup found only {{ $value }} healthy members"
+            summary: "One of three control servers failed its health check at backup time"
+            action: "Ask whether control server work is running, then read the health of the three members."
+            resolved_summary: "All three control servers pass their health check"
             description: >-
               The copy was taken and proven, but a member of etcd did not answer as healthy. One more failure
               loses quorum. This stays until a later run finds all three.

@@ -75,7 +75,9 @@ tests:
               host: pve1
               severity: critical
             exp_annotations:
-              summary: "Host pve1 CPU averaging 97C over 5m — thermal shutdown likely"
+              resolved_summary: "The server no longer reports overheating. Check that it is still switched on"
+              action: "Check load and cooling. Before stopping any VM (not a control plane or the load balancer), ask if planned work is running."
+              summary: "A server is so hot it may switch itself off"
               description: >-
                 CPU temperature on pve1 has averaged 95C or more
                 for 5 minutes, within reach of the thermal trip point at which
@@ -139,7 +141,9 @@ tests:
               host: pve4
               severity: critical
             exp_annotations:
-              summary: "Host pve4 CPU averaging 95C over 5m — thermal shutdown likely"
+              resolved_summary: "The server no longer reports overheating. Check that it is still switched on"
+              action: "Check load and cooling. Before stopping any VM (not a control plane or the load balancer), ask if planned work is running."
+              summary: "A server is so hot it may switch itself off"
               description: >-
                 CPU temperature on pve4 has averaged 95C or more
                 for 5 minutes, within reach of the thermal trip point at which

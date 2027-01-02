@@ -46,7 +46,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Vault has no ready replicas"
+            action: "Wait five minutes: an automatic job unseals sealed pods. If none is ready, open the runbook."
+            summary: "The password store is down; new or changed secrets fail"
+            resolved_summary: "The password store is up and accepting secrets"
             description: "platform-vault StatefulSet has 0 ready replicas; secret provisioning is down."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
         - alert: VaultDegraded
@@ -70,7 +72,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Vault instance {{ $labels.pod }} is sealed"
+            action: "Wait five minutes: an automatic job unseals it. If a pod stays 0/1, open the runbook."
+            summary: "The password store is locked and must be unlocked"
+            resolved_summary: "The password store is unlocked and serving again"
             description: "Vault {{ $labels.pod }} reports sealed (vault_core_unsealed=0); unseal it to restore secret provisioning via ExternalSecrets."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
         # Requests can hang while health checks and the alerts above stay green,
@@ -83,7 +87,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Vault requests are piling up on {{ $labels.pod }}"
+            summary: "The password store is hanging; requests are piling up"
+            action: "Check the password store's log output is being read and its storage responds."
+            resolved_summary: "No pile-up of password store requests is reported any more"
             description: "{{ $labels.pod }} has had {{ $value }} requests in flight for over 2m, so clients may be hanging even though Vault reports healthy. Check that its log output is being read and that its storage responds."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
         # A Vault that hangs completely answers no scrape either, so the series
@@ -95,7 +101,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Vault instance {{ $labels.pod }} does not answer its metrics scrape"
+            summary: "A copy of the password store does not answer monitoring"
+            action: "Check the password store still answers a status request."
+            resolved_summary: "Monitoring gets answers from every password store copy"
             description: "{{ $labels.pod }} has not answered Prometheus for over 5m, so it may be hung, and the other Vault alerts cannot see it. Check that it still answers requests."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
         # With the scrape target itself gone there is no series left to compare,
@@ -106,7 +114,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Prometheus no longer watches Vault"
+            summary: "The password store is no longer being watched"
+            action: "Check the password store's service and scrape setting still exist."
+            resolved_summary: "The password store is watched again"
             description: "Prometheus has had no Vault scrape target for over 10m, so the other Vault metric alerts cannot fire. Check that the Vault Service and ServiceMonitor still exist and match."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#2-vault-lifecycle"
     # HypervisorMemoryHigh waits ten minutes, and memory can run out faster.
@@ -124,7 +134,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Proxmox host {{ $labels.host }} killed a process for lack of memory"
+            action: "Change nothing yet: list running VMs and free memory. Start a VM only if its full memory fits."
+            summary: "A physical server ran out of memory and killed something"
+            resolved_summary: "No new program stopped for lack of memory in the last while"
             description: "The kernel on {{ $labels.host }} ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
         # Pressure, not swap: some hosts hold up to 1 GiB in swap in normal use,

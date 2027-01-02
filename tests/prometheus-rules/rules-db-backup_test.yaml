@@ -62,7 +62,9 @@ tests:
               backup_job: postgres-backup
               artifact: dump
             exp_annotations:
-              summary: "Backup postgres-backup produced a suspiciously small artifact"
+              resolved_summary: "The newest backup is a normal size again"
+              action: "Compare with earlier backup sizes and read the job log. Keep all earlier backups."
+              summary: "The newest backup is suspiciously small"
               description: "The newest artifact for postgres-backup is 1MiB, below the floor the job publishes for itself. The run reported success; the artifact is probably missing data. Check the job's logs and the size of earlier artifacts."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -92,7 +94,9 @@ tests:
               backup_job: postgres-backup
               artifact: dump
             exp_annotations:
-              summary: "Backup postgres-backup produced an empty artifact"
+              resolved_summary: "The newest backup has content again"
+              action: "Read the job log and keep all earlier backups."
+              summary: "The newest backup is empty"
               description: "The most recent artifact for postgres-backup is zero bytes. The job completed successfully and wrote nothing."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -175,7 +179,9 @@ tests:
               namespace: database
               cronjob: postgres-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the prd PostgreSQL cluster"
+              resolved_summary: "The live database backup is scheduled again"
+              action: "Check the backup CronJob and its Argo CD app; ask whether it was paused on purpose."
+              summary: "No backup is scheduled for the live database"
               description: "The CronJob database/postgres-backup is suspended, deleted, or was never created. It is the only backup of platform-postgresql-cluster-prd. If it is being retired on purpose, delete this rule in the same change."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       # Deleted outright: no series at all.
@@ -187,7 +193,9 @@ tests:
               namespace: ai-sre
               cronjob: litellm-db-backup
             exp_annotations:
-              summary: "No scheduled backup exists for the LiteLLM database"
+              resolved_summary: "The AI gateway database backup is scheduled again"
+              action: "Check the backup CronJob and its Argo CD app; ask whether it was paused on purpose."
+              summary: "No backup is scheduled for the AI gateway database"
               description: "The CronJob ai-sre/litellm-db-backup is suspended, deleted, or was never created. It is the only backup of platform-litellm-db-cluster. If it is being retired on purpose, delete this rule in the same change."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       - eval_time: 90m
@@ -212,7 +220,9 @@ tests:
               namespace: ai-sre
               backup_job: litellm-db-backup
             exp_annotations:
-              summary: "No backup freshness signal exists for the LiteLLM database"
+              resolved_summary: "AI gateway database backups are reporting again"
+              action: "Check the backup reporter is running and collected."
+              summary: "Nothing is reporting on AI gateway database backups"
               description: "Nothing is publishing backup_last_success_timestamp_seconds for litellm-db-backup, so the stale, empty and size-floor alerts cannot fire for it. Check the litellm-db-backup-exporter Deployment and ServiceMonitor in the ai-sre namespace."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       - eval_time: 90m
@@ -255,7 +265,9 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The prd PostgreSQL backup has been unobserved for over a day"
+              resolved_summary: "Live database backups can be checked again"
+              action: "Check the backup job's last runs, then its metrics ConfigMap."
+              summary: "Live database backups have not been checkable for a day"
               description: "postgres-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0 the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching the artifact of the only backup of platform-postgresql-cluster-prd. No state is reaching the exporter: check the last runs of database/postgres-backup, then the postgres-backup-metrics ConfigMap."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       - eval_time: 27h30m
@@ -266,7 +278,9 @@ tests:
               namespace: ai-sre
               backup_job: litellm-db-backup
             exp_annotations:
-              summary: "The LiteLLM database backup has been unobserved for over a day"
+              resolved_summary: "AI gateway database backups can be checked again"
+              action: "Check the backup job's last runs, then its metrics ConfigMap."
+              summary: "AI gateway database backups have not been checkable for a day"
               description: "litellm-db-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0 the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching the artifact of platform-litellm-db-cluster. No state is reaching the exporter: check the last runs of ai-sre/litellm-db-backup, then the litellm-db-backup-metrics ConfigMap."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
@@ -399,7 +413,9 @@ tests:
               pod: platform-postgresql-cluster-prd-1
               job: database/platform-postgresql-cluster-prd-cluster-podmonitor
             exp_annotations:
-              summary: "WAL archiving on platform-postgresql-cluster-prd-1 is 1h 45m 0s behind"
+              resolved_summary: "Continuous database backup is keeping up again"
+              action: "Read the database backup sidecar log and check the storage it writes to."
+              summary: "Continuous database backup has fallen behind"
               description: "No WAL segment has been archived from primary platform-postgresql-cluster-prd-1 in over 15 minutes. Point-in-time recovery cannot reach past the last archived segment, and unarchived WAL accumulates in pg_wal."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       - eval_time: 45m

@@ -28,7 +28,9 @@ spec:
             namespace: database
             cronjob: postgres-backup
           annotations:
-            summary: "No scheduled backup exists for the prd PostgreSQL cluster"
+            action: "Check the backup CronJob and its Argo CD app; ask whether it was paused on purpose."
+            summary: "No backup is scheduled for the live database"
+            resolved_summary: "The live database backup is scheduled again"
             description: >-
               The CronJob database/postgres-backup is suspended, deleted, or was never created. It is the only backup
               of platform-postgresql-cluster-prd. If it is being retired on purpose, delete this rule in the same change.
@@ -43,7 +45,9 @@ spec:
             severity: critical
             namespace: database
           annotations:
-            summary: "No backup freshness signal exists for the prd PostgreSQL cluster"
+            action: "Check the backup reporter is running and collected."
+            summary: "Nothing is reporting on live database backups"
+            resolved_summary: "Live database backups are reporting again"
             description: >-
               Nothing is publishing backup_last_success_timestamp_seconds for postgres-backup, so the stale, empty and
               size-floor alerts cannot fire for it. Check the postgres-backup-exporter Deployment and ServiceMonitor in
@@ -58,7 +62,9 @@ spec:
             namespace: ai-sre
             cronjob: litellm-db-backup
           annotations:
-            summary: "No scheduled backup exists for the LiteLLM database"
+            action: "Check the backup CronJob and its Argo CD app; ask whether it was paused on purpose."
+            summary: "No backup is scheduled for the AI gateway database"
+            resolved_summary: "The AI gateway database backup is scheduled again"
             description: >-
               The CronJob ai-sre/litellm-db-backup is suspended, deleted, or was never created. It is the only backup
               of platform-litellm-db-cluster. If it is being retired on purpose, delete this rule in the same change.
@@ -71,7 +77,9 @@ spec:
             severity: critical
             namespace: ai-sre
           annotations:
-            summary: "No backup freshness signal exists for the LiteLLM database"
+            action: "Check the backup reporter is running and collected."
+            summary: "Nothing is reporting on AI gateway database backups"
+            resolved_summary: "AI gateway database backups are reporting again"
             description: >-
               Nothing is publishing backup_last_success_timestamp_seconds for litellm-db-backup, so the stale, empty and
               size-floor alerts cannot fire for it. Check the litellm-db-backup-exporter Deployment and ServiceMonitor in
@@ -123,7 +131,9 @@ spec:
             severity: critical
             namespace: database
           annotations:
-            summary: "The prd PostgreSQL backup has been unobserved for over a day"
+            action: "Check the backup job's last runs, then its metrics ConfigMap."
+            summary: "Live database backups have not been checkable for a day"
+            resolved_summary: "Live database backups can be checked again"
             description: >-
               postgres-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0
               the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching
@@ -143,7 +153,9 @@ spec:
             severity: critical
             namespace: ai-sre
           annotations:
-            summary: "The LiteLLM database backup has been unobserved for over a day"
+            action: "Check the backup job's last runs, then its metrics ConfigMap."
+            summary: "AI gateway database backups have not been checkable for a day"
+            resolved_summary: "AI gateway database backups can be checked again"
             description: >-
               litellm-db-backup's exporter has served placeholder values for over 26h — backup_state_reported has read 0
               the whole time, so BackupArtifactStale and BackupArtifactEmpty are suppressed and nothing has been watching
@@ -171,7 +183,9 @@ spec:
             severity: critical
             namespace: database
           annotations:
-            summary: "The backup Drive has {{ $value | humanize1024 }}B free"
+            action: "See what fills the backup Drive; how to free space is the owner's call. Delete no backups."
+            summary: "Backup storage online is nearly full; database backups will fail"
+            resolved_summary: "Backup storage has room for database backups again"
             description: >-
               Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both
               backup jobs fail and cannot recover on their own.
@@ -198,7 +212,9 @@ spec:
             severity: critical
             namespace: database
           annotations:
-            summary: "The backup Drive is on course to fill in {{ $value | humanizeDuration }}"
+            action: "Check what grew on the backup Drive this week."
+            summary: "Backup storage online will be full within a week"
+            resolved_summary: "Backup storage has room for more than a week"
             description: >-
               At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be
               full within 7 days.
@@ -270,7 +286,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "WAL archiving on {{ $labels.pod }} is {{ $value | humanizeDuration }} behind"
+            summary: "Continuous database backup has fallen behind"
+            action: "Read the database backup sidecar log and check the storage it writes to."
+            resolved_summary: "Continuous database backup is keeping up again"
             description: >-
               No WAL segment has been archived from primary {{ $labels.pod }} in over 15 minutes. Point-in-time
               recovery cannot reach past the last archived segment, and unarchived WAL accumulates in pg_wal.

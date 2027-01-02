@@ -42,7 +42,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "NGINX Gateway Fabric control plane is down"
+            action: "Check the web gateway controller is running and read its log."
+            summary: "Web routing changes are not being applied"
+            resolved_summary: "Web routing changes are applied again"
             description: "The nginx-gateway-fabric control-plane pod has not been scrapeable for 5m; Gateway API config changes will stop propagating to the data plane (existing routes keep serving on last-applied config)."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
         - alert: NginxGatewayFabricReconcileErrorsHigh
