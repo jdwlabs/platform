@@ -18,7 +18,7 @@ csiDriverName: csi.truenas.io
 # debugging trap, not a safety margin.
 image:
   repository: ghcr.io/truenas/truenas-csi
-  tag: "v1.4.0@sha256:f388c67bee73b935fece1f290d199e17b0c3249da79e07a17c87c940f04952d5"
+  tag: "v1.5.0@sha256:bb56408d63043d5242c392b7618b3e16b6323b4f530fdb821aa2272d0f869ede"
   pullPolicy: IfNotPresent
 
 # Sidecar versions are upstream's own pairings for this driver release; digests
