@@ -122,6 +122,13 @@ var staticSeedSpecs = map[string]seedSpec{
 	"rclone-gdrive": {Path: "rclone-gdrive", Fields: []seedField{
 		{"rclone_conf", "PLATFORMCTL_RCLONE_CONF", true, true},
 	}},
+	// Encrypted off-site backup remotes (docs/OPERATIONS.md, "Off-site
+	// backups"). Two fields so a consumer that needs only Drive never receives
+	// the B2 key. Optional: a bootstrap neither prompts for nor overwrites them.
+	"rclone-offsite": {Path: "rclone-offsite", Fields: []seedField{
+		{"drive_conf", "PLATFORMCTL_RCLONE_OFFSITE_DRIVE_CONF", true, true},
+		{"b2_conf", "PLATFORMCTL_RCLONE_OFFSITE_B2_CONF", true, true},
+	}},
 	// LLM gateway credentials. Every field is optional so a partial re-seed
 	// (e.g. adding one provider key) merges over what's already in Vault.
 	"litellm": {Path: "litellm", Fields: []seedField{
@@ -372,6 +379,14 @@ func (p *VaultSeedPhase) reportWrites(path string, fields []seedField, values ma
 func validateSeedValue(spec, field, value string) error {
 	if spec == "rclone-gdrive" && field == "rclone_conf" {
 		return validateRcloneBlock(value)
+	}
+	if spec == "rclone-offsite" {
+		switch field {
+		case "drive_conf":
+			return validateOffsiteDriveConf(value)
+		case "b2_conf":
+			return validateOffsiteB2Conf(value)
+		}
 	}
 	return nil
 }
