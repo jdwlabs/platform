@@ -154,7 +154,9 @@ def check_own_doc(root: Path, url: str) -> str | None:
     if target is None:
         return None
     relative, fragment = target
-    path = root / relative
+    path = (root / relative).resolve()
+    if not path.is_relative_to((root / "docs").resolve()):
+        return f"{relative} points outside docs/"
     if not path.is_file():
         return f"{relative} is not in the checked-out tree"
     if fragment and fragment not in markdown_anchors(path):

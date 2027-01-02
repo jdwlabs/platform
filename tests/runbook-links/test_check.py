@@ -318,6 +318,16 @@ class CheckerTests(unittest.TestCase):
             self.assertTrue(report.warnings)
 
 
+class OwnDocPathTest(unittest.TestCase):
+    def test_a_link_cannot_leave_docs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "docs").mkdir()
+            (root / "secret.md").write_text("# Secret\n", encoding="utf-8")
+            url = f"https://github.com/{check.OWN_REPO}/blob/main/docs/../secret.md#secret"
+            self.assertIn("outside docs/", check.check_own_doc(root, url) or "")
+
+
 class TransientTest(unittest.TestCase):
     def test_only_not_found_and_gone_are_dead(self):
         for code in (404, 410):
