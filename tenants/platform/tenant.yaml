@@ -205,7 +205,7 @@ services:
   - name: nginx-gateway-fabric
     chart: nginx-gateway-fabric
     repo: ghcr.io/nginx/charts
-    revision: 2.8.0
+    revision: 2.9.2
     namespace: nginx-gateway
     postInstall: true
     syncWave: 1
