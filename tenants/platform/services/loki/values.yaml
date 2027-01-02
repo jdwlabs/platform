@@ -184,7 +184,7 @@ loki:
   # on; without it chunks are kept until the volume fills. Deletion is
   # permanent, so shortening a period destroys the logs that fall outside it.
   compactor:
-    retention_enabled: true
+    retention_enabled: false
     delete_request_store: filesystem
     # One tenant at a time. In parallel, two tenants race to remove the same
     # emptied day directory on the filesystem store, the retention run aborts,
