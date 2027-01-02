@@ -391,13 +391,23 @@ Adding another page means widening the listener in
 
 ## 2. Vault lifecycle
 
-**Unseal after pod restart:**
+**A Vault pod is sealed after a restart.** The CronJob `vault-auto-unseal` tries
+every two minutes, so wait five minutes first. Then look:
 
 ```bash
-kubectl -n vault exec -it vault-0 -- vault operator unseal <key-1>
-kubectl -n vault exec -it vault-0 -- vault operator unseal <key-2>
-kubectl -n vault exec -it vault-0 -- vault operator unseal <key-3>
+kubectl -n vault get pods
+kubectl -n vault get jobs --sort-by=.metadata.creationTimestamp | tail -3
 ```
+
+`1/1` means unsealed. If a pod stays `0/1`, read the log of the last job, then
+unseal that pod by hand. The pods are `platform-vault-0`, `-1` and `-2`:
+
+```bash
+kubectl -n vault exec -it platform-vault-0 -- vault operator unseal
+```
+
+It asks for a key and does not show it; never put a key on the command line.
+Repeat until the output says `Sealed  false`. Do one pod at a time.
 
 Keys live at `secret/vault/vault-init` (Kubernetes Secret) and in your
 offline `vault-init.json` backup. If both are gone, you have lost the
@@ -657,14 +667,37 @@ reports `1/1 Running` again and that `platform-vault-*` still has quorum.
 
 ## 4. TLS certs
 
-**Force re-issue:**
+**A certificate expires soon, or has expired.** cert-manager renews by itself 30
+days before the end. An alert at 21 days means that renewal has been failing for
+more than a week: find out why before you force anything. The old certificate
+keeps working until it expires.
 
-```bash
-platformctl bootstrap heal --tls-reissue
-```
+1. Which one, and since when:
 
-Deletes every cert-manager-managed TLS Secret cluster-wide; cert-manager
-re-issues on the next reconcile.
+   ```bash
+   kubectl get certificate -A
+   kubectl describe certificate <name> -n <namespace>
+   ```
+
+2. What stops it. The last line of a request usually names the reason:
+
+   ```bash
+   kubectl get certificaterequest,order,challenge -A
+   kubectl get pods -n cert-manager
+   kubectl get pods -n porkbun-webhook
+   ```
+
+   A webhook pod that keeps restarting stops every new certificate. Fix that
+   first.
+
+3. Then renew this one certificate. The old one stays in place until the new one
+   is ready ([`cmctl`](https://cert-manager.io/docs/reference/cmctl/) is a
+   separate download):
+
+   ```bash
+   cmctl renew <name> -n <namespace>
+   kubectl get certificate <name> -n <namespace> -w
+   ```
 
 **ClusterIssuer health:**
 
@@ -672,11 +705,22 @@ re-issues on the next reconcile.
 kubectl get clusterissuer letsencrypt-prod -o yaml | yq '.status.conditions'
 ```
 
-**DNS-01 troubleshooting:** Check the porkbun-webhook pod logs in
-`cert-manager`:
+**DNS-01 troubleshooting:** read the log of the webhook that writes the DNS
+record:
 
 ```bash
-kubectl -n cert-manager logs deploy/porkbun-webhook
+kubectl -n porkbun-webhook logs deploy/platform-porkbun-webhook
+```
+
+**Last resort: re-issue every certificate.**
+
+> **This takes every website down until new certificates arrive.** It deletes all
+> TLS Secrets that cert-manager manages, in the whole cluster. Never use it for
+> one certificate or for an expiry warning, and never while the webhook or the
+> issuer is failing: then nothing comes back.
+
+```bash
+platformctl bootstrap heal --tls-reissue
 ```
 
 ## 5. Troubleshooting symptom → fix
@@ -715,13 +759,13 @@ kubectl -n cert-manager logs deploy/porkbun-webhook
 | `TrueNASExporterCollectorFailing` fires, or a TrueNAS metric family is missing while `TrueNASPrometheusExporterDown` is quiet | The exporter is up but one sub-collector's middleware call fails on every scrape, so every rule built on that family is silent. `kubectl -n monitoring logs deploy/truenas-prometheus-exporter \| grep sub-collector` names the collector and the error. `Method does not exist` (rpc `-32601`) means a TrueNAS upgrade removed or renamed the method: read the matching `release/<version>` tag of `truenas/middleware` for its replacement and change `cli/internal/truenasexporter/collector.go`, as was done when 25.10 removed `smart.test.results.query`. A permission error means the `prometheus-readonly` user lost its Readonly Admin privilege; restore it in the TrueNAS UI. Restarting the pod fixes neither and spends an auth attempt, and repeated auth attempts are what invalidated a key before (ADR 0025). `Not authenticated` is the exception; see the next row. |
 | `TrueNASExporterAllCollectorsFailing` fires, or the exporter log says `[ENOTAUTHENTICATED] Not authenticated` | Every call is failing: the NAS is down, or the session is dead. Check the NAS first. TrueNAS expires a session after 30 days; from image v0.3.0 the exporter renews it at 14 days and reconnects by itself, at most one login per 2h, so read `kubectl -n monitoring logs deploy/truenas-prometheus-exporter \| grep -E 'logged in\|rejected\|failed to connect'` and `truenas_exporter_last_login_success` before acting. `TrueNASExporterLoginFailing` is the early warning: renewal has failed for 5h while the old session may still work, so fix what the log names before day 30 ([ADR 0033](adr/0033-truenas-exporter-renews-its-own-session.md)). On v0.2.0, or if the NAS is healthy and it has not recovered after 2h, restart the pod **once**. If the log says the key was rejected, do not restart: fix the user or key in the TrueNAS UI, rotate `kv/truenas-prometheus`, then restart once. |
 | `TrueNASCSILoginRejected` fires | TrueNAS refused a login from `truenas-csi`. Each of its pods (the `truenas-csi-controller` Deployment and every `truenas-csi-node` pod) retries the same key with no attempt limit, after 1s doubling to 60s, and repeated failures invalidate a key (ADR 0025), so the key may already be gone when you read this. **Stop the driver first:** `kubectl -n truenas-csi create quota stop-logins --hard=pods=0 --dry-run=client -o yaml \| kubectl apply -f -`, then `kubectl -n truenas-csi delete pods --all`. Scaling down or suspending auto-sync does not hold: ArgoCD and the ApplicationSet controller revert both, while a quota absent from Git is left alone. Mounted volumes keep serving, but until the driver is back nothing on its StorageClasses can be provisioned, attached or detached: a restarted consumer pod cannot mount its volume and a deleted one may hang in Terminating. The alert then resolves because the logins stopped, not because the key works; `kubectl get pv` shows which volumes use `csi.truenas.io`. The driver has its own key, so democratic-csi and the exporter are not using the refused one. Then check the key and its user in the TrueNAS UI, rotate `kv/truenas-csi-driver` if it was invalidated, wait for the `truenas-csi-driver-api-key` Secret to sync, and `kubectl -n truenas-csi delete quota stop-logins`. |
-| `HardwareHostTemperatureHigh` / `HardwareHostTemperatureCritical` / `HardwareHostTemperatureElevated` fires, or a Proxmox host has stopped abruptly with nothing in its logs | Read it live first — `ssh root@<host> 'cat /sys/class/hwmon/hwmon*/name; cat /sys/class/hwmon/hwmon*/temp1_input'` (millidegrees; `k10temp` is the CPU) — and compare with `host:hardware_cpu_temperature_celsius:max{host="<host>"}`. The warning tier is a 10m average at or above 90C, the critical tier a 5m average at or above 95C (not evaluated for pve5, whose CPU holds 95C under load by design), and `Elevated` a 6h average at or above 80C — chronic heat from a degrading cooler, the state pve1 was in when it powered off at 85-88C, below both acute tiers; pve1's thermal trip points are 105C and 110C and a thermal power-off leaves no log, which is why the history in Prometheus is the only record. On critical, shed load before anything else: migrate or stop VMs on that host (pve1 carries the HAProxy VM at 192.168.1.199, so losing it also takes the Kubernetes API and ingress off the LAN — `LoadBalancerAddressUnreachable`). Then treat it as a cooling fault, not a workload one: these are small-form-factor machines whose only remedies are physical — fan actually spinning, dust in the heatsink, blocked intake, ambient temperature. After an abrupt stop with no alert, graph the series up to the gap: a climb into the 90s points at thermal, a flat line at ordinary temperature points elsewhere (power, firmware). `smartctl -a /dev/nvme0` on the host shows whether the unsafe-shutdown count moved. See "Hypervisor hosts and the load-balancer address" in §8. |
-| `HardwareHostNvmeFailing` (critical) fires | Read the drive: `ssh root@<host> 'smartctl -A -H /dev/nvme0'` (a non-zero exit is normal for a drive past its rating). It means one of: media errors rose in the last 7 days; available spare is below 90%; a critical warning that temperature and passed rated wear do not explain; or a failed health check that they do not explain. Check the drive, make sure a fresh cluster backup exists, and ask the owner about a replacement. The host has one drive, so a replacement is that host's outage: move its guests first, and for pve1 the HAProxy VM. A media error clears after 7 days without a new one; the other reasons last as long as the reading does. If the host is down for more than about an hour, the alert resolves and fires again when it returns: that is not a repair. It re-notifies every 120h. **Wear alone is deliberately silent, at any percentage**: a worn drive is kept until it shows trouble. Read it by hand with the same `smartctl` command (`Percentage Used`, `Available Spare`, `Critical Warning`, `Media and Data Integrity Errors`), or in Prometheus as `nvme_smart_percentage_used{job="pve-node"}`; it is the vendor's estimate and can pass 100%. Critical warning value 4 (with heat, 6) is expected from 100% wear and raises nothing there; below 100%, or with no wear reading, it does. Known gap: past 100% wear, that same bit set for another reason is not noticed; media errors and available spare are what cover it. |
+| `HardwareHostTemperatureHigh` / `HardwareHostTemperatureCritical` / `HardwareHostTemperatureElevated` fires, or a Proxmox host has stopped abruptly with nothing in its logs | Read it live first — `ssh root@<host> 'cat /sys/class/hwmon/hwmon*/name; cat /sys/class/hwmon/hwmon*/temp1_input'` (millidegrees; `k10temp` is the CPU) — and compare with `host:hardware_cpu_temperature_celsius:max{host="<host>"}`. The warning tier is a 10m average at or above 90C, the critical tier a 5m average at or above 95C (not evaluated for pve5, whose CPU holds 95C under load by design), and `Elevated` a 6h average at or above 80C — chronic heat from a degrading cooler, the state pve1 was in when it powered off at 85-88C, below both acute tiers; pve1's thermal trip points are 105C and 110C and a thermal power-off leaves no log, which is why the history in Prometheus is the only record. On critical, shed load before anything else: migrate or stop VMs on that host. One host carries the HAProxy VM at 192.168.1.199 (pve5 since 2026-11-08), so losing that host also takes the Kubernetes API and ingress off the LAN — `LoadBalancerAddressUnreachable`. Then treat it as a cooling fault, not a workload one: these are small-form-factor machines whose only remedies are physical — fan actually spinning, dust in the heatsink, blocked intake, ambient temperature. After an abrupt stop with no alert, graph the series up to the gap: a climb into the 90s points at thermal, a flat line at ordinary temperature points elsewhere (power, firmware). `smartctl -a /dev/nvme0` on the host shows whether the unsafe-shutdown count moved. See "Hypervisor hosts and the load-balancer address" in §8. |
+| `HardwareHostNvmeFailing` (critical) fires | Read the drive: `ssh root@<host> 'smartctl -A -H /dev/nvme0'` (a non-zero exit is normal for a drive past its rating). It means one of: media errors rose in the last 7 days; available spare is below 90%; a critical warning that temperature and passed rated wear do not explain; or a failed health check that they do not explain. Check the drive, make sure a fresh cluster backup exists, and ask the owner about a replacement. The host has one drive, so a replacement is that host's outage: move its guests first, and on pve5 that includes the HAProxy VM. A media error clears after 7 days without a new one; the other reasons last as long as the reading does. If the host is down for more than about an hour, the alert resolves and fires again when it returns: that is not a repair. It re-notifies every 120h. **Wear alone is deliberately silent, at any percentage**: a worn drive is kept until it shows trouble. Read it by hand with the same `smartctl` command (`Percentage Used`, `Available Spare`, `Critical Warning`, `Media and Data Integrity Errors`), or in Prometheus as `nvme_smart_percentage_used{job="pve-node"}`; it is the vendor's estimate and can pass 100%. Critical warning value 4 (with heat, 6) is expected from 100% wear and raises nothing there; below 100%, or with no wear reading, it does. Known gap: past 100% wear, that same bit set for another reason is not noticed; media errors and available spare are what cover it. |
 | `HypervisorOOMKill` (critical) or `HypervisorMemoryPressure` fires | A Proxmox host ran out of memory, or is close to it. Look first, change nothing yet: `ssh root@<host> 'qm list; free -m; journalctl -k --since -24h \| grep -iE -e "out of memory" -e "oom-kill"'`. The kernel line names the process. A killed `kvm` is a guest VM; its id is in the `oom-kill:` line, as `/qemu.slice/<id>.scope`. Prometheus runs on a guest too, so the alert can come late, once that guest is back. Start a stopped guest only once `free -m` shows room for its full memory, because guests here have fixed memory. If there is none, shut down the least important guest first. A killed control plane or a killed guest that holds a database comes before everything else. |
 | `HardwareHostNvmeWearMetricsMissing` fires | No reading newer than an hour. Check `HardwareHostUnreachable` and `HardwareHostMetricsDown` first; otherwise `ssh root@<host> 'systemctl list-timers nvme-wear.timer; journalctl -u nvme-wear -n 20 --no-pager; cat /run/nvme-wear/nvme.prom'`. A run that cannot read the drive leaves the old file, so a dead drive shows here. Install and repair: `scenarios/pve-nvme-wear-metrics.md` in `jdwlabs/infrastructure`. |
 | `HardwareHostMetricsDown`, `HardwareHostMetricsMissing` or `HardwareHostTemperatureMissing` fires | Telemetry fault, most likely not a host fault. `MetricsDown` is suppressed only while that host's `:22` probe is *failing*, so it means the host is not known to be down — confirm with `probe_success{host="<host>"}`, which should read `1`; if that one host's series is missing, its reachability is unknown, and `HardwareHostProbeStale` is the alert that says so (`HardwareHostProbeMissing` fires only when every `-mgmt` probe is gone). `MetricsDown`: node-exporter is stopped, not installed, or not listening on the LAN address; `ssh root@<host> 'systemctl status prometheus-node-exporter; ss -ltnp \| grep 9100'`, then `scenarios/pve-node-exporter-install.md` in `jdwlabs/infrastructure`. All five hosts firing together right after this scrape config first deploys means the exporters were never installed. `MetricsMissing`: no `up{job="pve-node"}` at all — the `pve-node` ScrapeConfig is gone or Prometheus is not loading it; `kubectl -n monitoring get scrapeconfig pve-node`. `TemperatureMissing`: the exporter is scraped but exports nothing the recording rule selects; compare `node_hwmon_chip_names{job="pve-node",host="<host>"}` with the `chip_name` regex in `rules-hardware-hosts.yaml`. Until fixed, that host has no thermal alerting and no history. |
 | `HardwareHostProbeStale` fires, or a blackbox-exporter replica is `Pending` | No replica has reported a probe result for that host in 3m, so its state is unknown — neither up nor down has been observed. `kubectl -n monitoring get pods -l app.kubernetes.io/name=prometheus-blackbox-exporter -o wide`: there should be two `Running` pods on two different worker nodes. Both gone at once: check pod status and events (`kubectl -n monitoring describe pod`, `rollout status`) and the hosting nodes' conditions (`kubectl get nodes`) before treating it as a host incident — a bad rollout or config change takes both pods with every host healthy. Only if their nodes are `NotReady`, check the hypervisors directly (`scenarios/host-remote-power-recovery.md` in `jdwlabs/infrastructure`). One `Pending` with `didn't match pod anti-affinity rules` or `Insufficient memory` is the expected state while one of the two large workers is down — the small workers cannot fit the replica — and clears when the node returns; it does not raise this alert, because the surviving replica keeps reporting. Do not relax the anti-affinity to get the second pod scheduled: two replicas on one node are lost together. |
-| `LoadBalancerAddressUnreachable` fires, or `kubectl`/`talosctl`/every `*.jdwlabs.com` hostname times out from the LAN while pods are healthy | 192.168.1.199 is one HAProxy VM (on pve1) with no standby. Check its hypervisor first — `HardwareHostUnreachable{host="pve1"}` firing means the VM went down with the host and comes back with it (`scenarios/host-remote-power-recovery.md` in `jdwlabs/infrastructure`). Host up but address dark: the VM is stopped or HAProxy is — `ssh root@192.168.1.200 'qm list'`, then `ssh haproxy-admin@192.168.1.199 'systemctl status haproxy'`; rebuild path is `scenarios/haproxy-vm-rebuild.md`. The cluster itself keeps running throughout — nodes do not reach the API through this address. A passing `kube-api-lb` does not rule out HAProxy: it proves only that something accepts TCP on `:6443`, not that the API backend answers and not that the separate `:443` frontend works. `gateway-https-lb` is the probe for `:443`; if it alone fails, check HAProxy's `:443` frontend and backend mapping first, then the gateway behind it (see the `IngressPathProbeFailed` row above). |
+| `LoadBalancerAddressUnreachable` fires, or `kubectl`/`talosctl`/every `*.jdwlabs.com` hostname times out from the LAN while pods are healthy | 192.168.1.199 is one HAProxy VM with no standby. It has run on pve5 since 2026-11-08; if it is not there, look in the Proxmox UI of any host for the VM `haproxy-1`. Check its hypervisor first — `HardwareHostUnreachable{host="pve5"}` firing means the VM went down with the host and comes back with it (`scenarios/host-remote-power-recovery.md` in `jdwlabs/infrastructure`). Host up but address dark: the VM is stopped or HAProxy is — `ssh root@192.168.1.204 'qm list'`, then `ssh haproxy-admin@192.168.1.199 'systemctl status haproxy'`; rebuild path is `scenarios/haproxy-vm-rebuild.md`. The cluster itself keeps running throughout — nodes do not reach the API through this address. A passing `kube-api-lb` does not rule out HAProxy: it proves only that something accepts TCP on `:6443`, not that the API backend answers and not that the separate `:443` frontend works. `gateway-https-lb` is the probe for `:443`; if it alone fails, check HAProxy's `:443` frontend and backend mapping first, then the gateway behind it (see the `IngressPathProbeFailed` row above). |
 | `Released` PVs on `local-path` linger after a node is lost | The provisioner reclaims by scheduling a busybox helper pod **onto the volume's own node** to `rm -rf` the directory. The helper tolerates everything, so a cordoned or tainted node still reclaims normally, but a node that is `NotReady` or removed from the cluster can never run it — the PV stays `Released` and the on-disk `_work` stays on that node's `/var` forever. Longhorn's `Delete` needed no node scheduling, so this failure mode is new since CI `_work` moved to `local-path`. See "Self-hosted CI runners (ARC)" below for the post-incident check. |
 | Grafana dashboards stop syncing from git, or `platform-grafana` goes red with `never became healthy` in the hook log | `platformctl gitsync status` reports each Connection and Repository with `health` and `sync.state`; it exits non-zero when any is unhealthy and prints the full health message. These resources live in Grafana's own API server, so `kubectl` and ArgoCD cannot see them and a red `platform-grafana` sync here means Git Sync is reporting itself broken, not that the deploy failed. Read the message on the **repository**, not the connection: a connection saying `GitHub App lacks required 'webhooks' permission` is describing a requirement derived from a bound repository's `write` workflow, and the App needs no webhooks grant. An empty result means Git Sync is credentialed but not connected. |
 | An edit to `gitsync-resources.yaml` merged but changed nothing | The apply Job creates and never updates, so the next run finds the resources present and skips them. `platformctl gitsync recreate --repository <name> --dry-run`, then `--confirm`, deletes the repository **before** the connection (the repository references it) and requests an ArgoCD refresh of `platform-grafana` so the Job re-runs. `--repository` is required because more than one exists, and the shared connection is deleted only when no other repository still binds to it — recreating one folder leaves the others syncing. Both delete paths refuse while the repository still owns dashboards, because its remove-orphan-resources finalizer collects whatever it owns — `--allow-owned-dashboards` overrides that only when losing them is intended. **Adding** a repository is not this procedure: an absent resource is created by the ordinary sync, so a new folder needs no `recreate` at all. |
