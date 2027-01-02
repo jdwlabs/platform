@@ -1,0 +1,109 @@
+# Longhorn reports robustness as one series per volume and state, each 0 or 1.
+# The series below have that shape, so an expression that waits for any other
+# value fails here.
+rule_files:
+  - rules/longhorn-rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    name: a healthy volume is silent
+    input_series:
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="healthy",node="n1"}'
+        values: '1+0x60'
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="degraded",node="n1"}'
+        values: '0+0x60'
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="faulted",node="n1"}'
+        values: '0+0x60'
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="unknown",node="n1"}'
+        values: '0+0x60'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LonghornVolumeFaulted
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: LonghornVolumeDegraded
+        exp_alerts: []
+
+  # Two managers report the volume for a while during a takeover: the alert must
+  # not double.
+  - interval: 1m
+    name: a faulted volume fires once, after five minutes, also when its owner moves
+    input_series:
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="faulted",node="n1"}'
+        values: '0 1+0x20 _x40'
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="faulted",node="n2"}'
+        values: '_x15 1+0x45'
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="healthy",node="n1"}'
+        values: '1 0+0x20 _x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LonghornVolumeFaulted
+        exp_alerts: []
+      - &faulted
+        eval_time: 7m
+        alertname: LonghornVolumeFaulted
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              volume: pvc-a
+              pvc: data
+              pvc_namespace: shop
+            exp_annotations:
+              summary: The storage of shop/data cannot be used right now
+              description: Either the server that uses this volume is away, or no copy of it works. The program that uses it cannot read or write its data.
+              action: "Delete no volume and no copy. First check whether a server is down: then the storage comes back with it."
+              resolved_summary: The storage of shop/data works again
+              runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#longhorn-volume-faulted-or-degraded
+      - <<: *faulted
+        eval_time: 40m
+
+  # pvc-a sits on a node that died. The program that used pvc-b was scaled to 0,
+  # which detaches the volume.
+  - interval: 1m
+    name: a dead node fires, a volume detached on purpose does not
+    input_series:
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="unknown",node="n1"}'
+        values: '0 1+0x40'
+      - series: 'longhorn_volume_state{volume="pvc-a",pvc="data",pvc_namespace="shop",state="detached",node="n1"}'
+        values: '0+0x41'
+      - series: 'longhorn_volume_robustness{volume="pvc-b",pvc="old",pvc_namespace="shop",state="unknown",node="n1"}'
+        values: '0 1+0x40'
+      - series: 'longhorn_volume_state{volume="pvc-b",pvc="old",pvc_namespace="shop",state="detached",node="n1"}'
+        values: '0 1+0x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LonghornVolumeFaulted
+        exp_alerts: []
+      - <<: *faulted
+        eval_time: 7m
+      - <<: *faulted
+        eval_time: 40m
+
+  - interval: 1m
+    name: a normal rebuild is silent, a missing copy for over 30 minutes is not
+    input_series:
+      - series: 'longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="shop",state="degraded",node="n1"}'
+        values: '0 1+0x15 0+0x100'
+      - series: 'longhorn_volume_robustness{volume="pvc-b",pvc="db",pvc_namespace="shop",state="degraded",node="n1"}'
+        values: '0 1+0x100'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LonghornVolumeDegraded
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: LonghornVolumeDegraded
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              volume: pvc-b
+              pvc: db
+              pvc_namespace: shop
+            exp_annotations:
+              summary: The storage of shop/db is missing a copy
+              description: It still works, but Longhorn has not rebuilt the missing copy within 30 minutes.
+              action: Delete no volume and no copy. Check whether a server is down or its disk is full.
+              resolved_summary: The storage of shop/db has all its copies again
+              runbook_url: https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#longhorn-volume-faulted-or-degraded
+      - eval_time: 45m
+        alertname: LonghornVolumeFaulted
+        exp_alerts: []

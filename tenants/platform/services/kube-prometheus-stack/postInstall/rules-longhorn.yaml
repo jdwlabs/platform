@@ -16,15 +16,39 @@ spec:
             summary: "Longhorn volume {{ $labels.volume }} usage above 85%"
             description: "Volume {{ $labels.volume }} is {{ $value | humanizePercentage }} full."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+        # Longhorn reports one series per volume and state, each 0 or 1. The max
+        # keeps one series per volume while two owners report it. A volume on a
+        # node that dies suddenly turns unknown, not faulted; a volume
+        # detached on purpose is unknown too, so it must not count. Five minutes
+        # lets a short node restart pass.
         - alert: LonghornVolumeFaulted
-          expr: longhorn_volume_robustness == 3
-          for: 1m
+          expr: |
+            max by (pvc_namespace, pvc, volume) (longhorn_volume_robustness{state="faulted"}) == 1
+            or (
+              max by (pvc_namespace, pvc, volume) (longhorn_volume_robustness{state="unknown"}) == 1
+              and on (volume) max by (volume) (longhorn_volume_state{state="detached"}) == 0
+            )
+          for: 5m
           labels:
             severity: critical
           annotations:
-            summary: "Longhorn volume {{ $labels.volume }} is Faulted"
-            description: "Volume {{ $labels.volume }} has lost all replicas and is in a faulted state."
-            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
+            summary: "The storage of {{ $labels.pvc_namespace }}/{{ $labels.pvc }} cannot be used right now"
+            description: "Either the server that uses this volume is away, or no copy of it works. The program that uses it cannot read or write its data."
+            action: "Delete no volume and no copy. First check whether a server is down: then the storage comes back with it."
+            resolved_summary: "The storage of {{ $labels.pvc_namespace }}/{{ $labels.pvc }} works again"
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#longhorn-volume-faulted-or-degraded"
+        # The longest rebuild seen in two weeks took five minutes.
+        - alert: LonghornVolumeDegraded
+          expr: max by (pvc_namespace, pvc, volume) (longhorn_volume_robustness{state="degraded"}) == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The storage of {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is missing a copy"
+            description: "It still works, but Longhorn has not rebuilt the missing copy within 30 minutes."
+            action: "Delete no volume and no copy. Check whether a server is down or its disk is full."
+            resolved_summary: "The storage of {{ $labels.pvc_namespace }}/{{ $labels.pvc }} has all its copies again"
+            runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#longhorn-volume-faulted-or-degraded"
         - alert: LonghornNodeStorageLow
           expr: (longhorn_node_storage_usage_bytes / longhorn_node_storage_capacity_bytes) > 0.80
           for: 5m

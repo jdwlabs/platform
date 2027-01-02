@@ -2086,6 +2086,41 @@ class H(socketserver.StreamRequestHandler):
 socketserver.ThreadingTCPServer(('0.0.0.0',2003),H).serve_forever()"
 ```
 
+### Longhorn volume faulted or degraded
+
+**Delete no volume, no copy and no claim.** A copy on a server that is down may
+be the only good one left.
+
+- `LonghornVolumeFaulted` (critical): the program that uses the volume cannot read
+  or write its data. Longhorn calls the volume `unknown` when the server it is
+  attached to died, and `faulted` when no copy works. The copies are not
+  necessarily lost: a server that is away takes its copies with it.
+- `LonghornVolumeDegraded` (warning): it still works, but a copy has been missing
+  for 30 minutes. Longhorn starts a rebuild by itself after 10 minutes at most, and
+  small volumes then take a few minutes, so something is in the way.
+
+1. Which volumes, and is a server down?
+
+   ```bash
+   kubectl get nodes
+   kubectl get volumes.longhorn.io -n longhorn-system
+   kubectl get replicas.longhorn.io -n longhorn-system -o wide
+   ```
+
+2. **A server is down:** bring it back first. Longhorn uses the copies on it again
+   by itself. Every volume in use on that server raises this alert. The three Vault
+   volumes have one copy each, so theirs stays away with the server; the other
+   Vault members keep working.
+3. **All servers are up:** look for a full or failing disk
+   (`LonghornNodeStorageLow`) and read the events of the volume:
+
+   ```bash
+   kubectl describe volumes.longhorn.io <volume> -n longhorn-system
+   ```
+
+4. **Still faulted with every server up:** look for the newest backup before you
+   change anything. Databases: [Backups](#backups). Then ask the owner.
+
 ### Reclaiming leaked TrueNAS volumes
 
 Both TrueNAS classes use `reclaimPolicy: Retain`. That is the right call for
