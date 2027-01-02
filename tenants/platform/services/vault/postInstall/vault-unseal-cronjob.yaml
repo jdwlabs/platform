@@ -63,7 +63,7 @@ spec:
               # deterministic. This tag moves together with the server and agent
               # tags pinned in the chart values, not with the chart's appVersion,
               # and may trail them by a patch release until the next such move.
-              image: hashicorp/vault:2.0.3@sha256:a296a888b118615dc01d5f1a6846e6d4a7277946caaed5b447008fff5fe06b54
+              image: hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f
               command: ["/bin/sh", "-ec"]
               # `vault status` exit codes: 0 unsealed, 2 sealed, 1 unreachable.
               # Only 2 is actionable. An unreachable member (pod Pending during
@@ -118,7 +118,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
             - name: vault-unseal-1
-              image: hashicorp/vault:2.0.3@sha256:a296a888b118615dc01d5f1a6846e6d4a7277946caaed5b447008fff5fe06b54
+              image: hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f
               command: ["/bin/sh", "-ec"]
               args:
                 - |
@@ -154,7 +154,7 @@ spec:
                 - name: tmp
                   mountPath: /tmp
             - name: vault-unseal-2
-              image: hashicorp/vault:2.0.3@sha256:a296a888b118615dc01d5f1a6846e6d4a7277946caaed5b447008fff5fe06b54
+              image: hashicorp/vault:2.2.3@sha256:df86384e9c87a4b5fdabfd7440a2f00ca5689cbc78742278d53900dec781bf0f
               command: ["/bin/sh", "-ec"]
               args:
                 - |

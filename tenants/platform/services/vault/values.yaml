@@ -6,7 +6,7 @@ server:
   # a member that happens to restart. Raise it on its own, together with
   # injector.agentImage below.
   image:
-    tag: "2.0.4"
+    tag: "2.2.3"
   dataStorage:
     # longhorn-single (1 Longhorn replica, best-effort locality, Retain) —
     # defined in the longhorn service's postInstall. Raft already replicates
@@ -136,7 +136,7 @@ server:
 
 injector:
   agentImage:
-    tag: "2.0.4"
+    tag: "2.2.3"
   resources:
     requests:
       cpu: 50m
