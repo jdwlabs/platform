@@ -5,13 +5,180 @@ metadata:
   namespace: monitoring
 data:
   discord.tmpl: |
-    {{ define "discord.title" }}
-    [{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}
-    {{ end }}
-    {{ define "discord.message" }}
-    {{ range .Alerts }}
-    **Labels:** {{ range .Labels.SortedPairs }}{{ .Name }}={{ .Value }} {{ end }}
-    **Summary:** {{ .Annotations.summary }}
-    **Description:** {{ .Annotations.description }}
-    {{ end }}
-    {{ end }}
+    # Notification text. The reader is one person, often on a phone: severity, one
+    # sentence, where, what to do, since when, links. Labels and
+    # generator URLs are left out because they carry internal addresses.
+
+    {{/* One line of annotation or label text, safe to place in Discord markdown. */}}
+    {{ define "jdw.text" -}}
+    {{- template "jdw.cut" (dict "text" . "max" "180" "hard" "200") -}}
+    {{- end }}
+
+    {{/* A first step carries warnings that must not be cut off, so it gets more
+    room than a sentence. "hard" leaves space for the backslashes added here. */}}
+    {{ define "jdw.cut" -}}
+    {{- $t := .text | reReplaceAll "\\s+" " " | trimSpace
+          | reReplaceAll "(?:\\d{1,3}\\.){3}\\d{1,3}(?::\\d+)?" "(address)"
+          | reReplaceAll "[A-Za-z0-9.-]+\\.(?:svc|cluster\\.local|local|lan|internal)\\b(?::\\d+)?" "(internal)" -}}
+    {{- if .max }}{{ $t = reReplaceAll (print "^(.{" .max "}).+") "${1}…" $t }}{{ end -}}
+    {{- $t = $t | reReplaceAll "([\\\\*_~`|>\\[\\]#<])" "\\${1}" | reReplaceAll "@" "@\u200b" -}}
+    {{- if .max }}{{ $t = reReplaceAll (print "^(.{" .max "," .hard "}[^\\\\]).+") "${1}…" $t }}{{ end -}}
+    {{- $t -}}
+    {{- end }}
+
+    {{/* Whole units in words, the two largest at most. Takes humanizeDuration's
+    text, which has a space only from one minute up. */}}
+    {{ define "jdw.duration" -}}
+    {{- if match " " . -}}
+    {{- . | reReplaceAll " \\d+s$" "" | reReplaceAll "^(\\S+ \\S+).*$" "${1}" | reReplaceAll " 0[hm]$" ""
+          | reReplaceAll "(\\d+)d" "${1} days" | reReplaceAll "(\\d+)h" "${1} hours" | reReplaceAll "(\\d+)m" "${1} minutes"
+          | reReplaceAll "\\b1 (day|hour|minute)s" "1 ${1}" -}}
+    {{- else }}less than a minute{{ end -}}
+    {{- end }}
+
+    {{/* The only place the level words and their colors are written. */}}
+    {{ define "jdw.level" -}}
+    {{- if eq . "critical" }}🔴 CRITICAL{{ else if eq . "warning" }}🟡 WARNING{{ else if eq . "info" }}🔵 INFO{{ else }}⚪ ALERT{{ end -}}
+    {{- end }}
+
+    {{/* The most severe alert of a list speaks for the group. A lookup that
+    failed leaves Prometheus' error text in place of the whole annotation. */}}
+    {{ define "jdw.sentence" -}}
+    {{- $summary := index .Annotations "summary" -}}
+    {{- if match "^<error expanding" $summary }}{{ $summary = index .Labels "alertname" }}{{ end -}}
+    {{- if not $summary }}{{ $summary = index .Annotations "description" }}{{ end -}}
+    {{- if not $summary }}{{ $summary = index .Labels "alertname" }}{{ end -}}
+    {{- template "jdw.text" $summary -}}
+    {{- end }}
+
+    {{ define "discord.title" -}}
+    {{- $firing := .Alerts.Firing -}}
+    {{- if $firing -}}
+    {{- $lead := index $firing 0 -}}
+    {{- $rank := 0 -}}
+    {{- range $firing -}}
+    {{- $s := index .Labels "severity" -}}
+    {{- if and (eq $s "critical") (lt $rank 3) }}{{ $lead = . }}{{ $rank = 3 -}}
+    {{- else if and (eq $s "warning") (lt $rank 2) }}{{ $lead = . }}{{ $rank = 2 -}}
+    {{- else if and (eq $s "info") (lt $rank 1) }}{{ $lead = . }}{{ $rank = 1 -}}
+    {{- end -}}
+    {{- end -}}
+    {{- template "jdw.level" (index $lead.Labels "severity") }}: {{ template "jdw.sentence" $lead -}}
+    {{- if and (gt (len $firing) 1) (not (index .CommonAnnotations "summary")) }} (+{{ len (slice $firing 1) }} more){{ end -}}
+    {{- else -}}
+    {{- $all := .Alerts.Resolved -}}
+    {{- $lead := index $all 0 -}}
+    {{- $start := $lead.StartsAt -}}
+    {{- $end := $lead.EndsAt -}}
+    {{- range $all -}}
+    {{- if .StartsAt.Before $start }}{{ $start = .StartsAt }}{{ end -}}
+    {{- if .EndsAt.After $end }}{{ $end = .EndsAt }}{{ end -}}
+    {{- end -}}
+    🟢 {{ if and (index $lead.Annotations "resolved_summary") (not (match "^<error expanding" (index $lead.Annotations "resolved_summary"))) }}{{ template "jdw.text" (index $lead.Annotations "resolved_summary") }}{{ else }}Over: {{ template "jdw.sentence" $lead }}{{ end -}}
+    {{- if and (gt (len $all) 1) (not (index .CommonAnnotations "resolved_summary")) (not (index .CommonAnnotations "summary")) }} (+{{ len (slice $all 1) }} more){{ end }} (lasted {{ template "jdw.duration" (($end.Sub $start).Round 1000000000 | humanizeDuration) }})
+    {{- end -}}
+    {{- end }}
+
+    {{/* Names the objects of a list of alerts, five at most. pod, service and
+    instance come last: they often name the scraping exporter, not the problem,
+    and for node-exporter they never name the server, which then comes from the
+    "object" annotation. */}}
+    {{ define "jdw.objects" -}}
+    {{- $names := list -}}
+    {{- range .alerts -}}
+    {{- $l := .Labels -}}
+    {{- $exporter := eq (index $l "job") "node-exporter" -}}
+    {{- $n := or (index .Annotations "object") (index $l "deployment") (index $l "statefulset") (index $l "daemonset") (index $l "cronjob")
+      (index $l "job_name") (index $l "persistentvolumeclaim") (index $l "persistentvolume") (index $l "horizontalpodautoscaler")
+      (index $l "poddisruptionbudget") (index $l "volume") (index $l "name") (index $l "host")
+      (index $l "node") (index $l "nodename") (index $l "target") (index $l "repo") (index $l "backup_job") (index $l "pool")
+      (index $l "disk") (index $l "model_group") (index $l "pr_url") -}}
+    {{- if and (not $n) (not $exporter) }}{{ $n = or (index $l "pod") (index $l "service") (index $l "instance") }}{{ end -}}
+    {{- if match "^(\\[?\\d+\\.\\d+\\.\\d+\\.\\d+|<error expanding)" $n }}{{ $n = "" }}{{ end -}}
+    {{- $extra := or (index $l "device") (index $l "workflow") -}}
+    {{- if and $extra $n }}{{ $n = print $n " " $extra }}{{ end -}}
+    {{- $ns := index $l "namespace" -}}
+    {{- if or $exporter (index $l "persistentvolume") }}{{ $ns = "" }}{{ end -}}
+    {{- if and $n $ns (ne $n $ns) }}{{ $n = print $n " (" $ns ")" }}{{ else if not $n }}{{ $n = $ns }}{{ end -}}
+    {{- if $n -}}
+    {{- $seen := false -}}
+    {{- range $names }}{{ if eq . $n }}{{ $seen = true }}{{ end }}{{ end -}}
+    {{- if not $seen }}{{ $names = append $names $n }}{{ end -}}
+    {{- end -}}
+    {{- end -}}
+    {{- if $names -}}
+    **{{ .label }}:** {{ range $i, $n := $names -}}
+    {{- if lt $i 5 }}{{ if $i }}, {{ end }}{{ template "jdw.text" $n }}{{ end -}}
+    {{- end -}}
+    {{- if gt (len $names) 5 }} and {{ len (slice $names 5) }} more{{ end }}
+    {{ end -}}
+    {{- end }}
+
+    {{/* A rule with no first step often carries its warning only in the
+    description, so that is shown whole, once per different text. Only when
+    Discord's limit is at stake is it cut, after a sentence, and the reader sent
+    to the runbook. The budget shrinks when the names below will be long. */}}
+    {{ define "jdw.descriptions" -}}
+    {{- $labels := "" -}}
+    {{- range $i, $a := .firing }}{{ if lt $i 5 }}{{ range $a.Labels.Values }}{{ $labels = print $labels . }}{{ end }}{{ end }}{{ end -}}
+    {{- range $i, $a := .resolved }}{{ if lt $i 5 }}{{ range $a.Labels.Values }}{{ $labels = print $labels . }}{{ end }}{{ end }}{{ end -}}
+    {{- $max := 2300 -}}
+    {{- $sentences := "^(.{0,800}.{0,800}.{0,700}[.!?])(?: .*)?$" -}}
+    {{- if gt (len $labels) 1000 -}}
+    {{- $max = 1100 -}}
+    {{- $sentences = "^(.{0,550}.{0,550}[.!?])(?: .*)?$" -}}
+    {{- end -}}
+    {{- $seen := list -}}
+    {{- $used := "" -}}
+    {{- $cut := false -}}
+    {{- range .firing -}}
+    {{- $d := "" -}}
+    {{- if not (index .Annotations "action") }}{{ $d = index .Annotations "description" | reReplaceAll "\\s+" " " | trimSpace }}{{ end -}}
+    {{- range $seen }}{{ if eq . $d }}{{ $d = "" }}{{ end }}{{ end -}}
+    {{- if and $d (not $cut) -}}
+    {{- $seen = append $seen $d -}}
+    {{- $next := print $used $d -}}
+    {{- if gt (len $next) $max -}}
+    {{- $cut = true -}}
+    {{- if $used }}{{ $d = "" }}{{ else }}{{ $d = reReplaceAll $sentences "${1}" $d }}{{ end -}}
+    {{- if gt (len $d) $max }}{{ $d = "" }}{{ end -}}
+    {{- end -}}
+    {{- $used = $next -}}
+    {{- if $d }}{{ template "jdw.cut" (dict "text" $d "max" "") }}
+    {{ end -}}
+    {{- end -}}
+    {{- end -}}
+    {{- if $cut }}Read the runbook before you do anything.
+    {{ end -}}
+    {{- end }}
+
+    {{/* Empty for an all-clear: its title is the whole message. */}}
+    {{ define "discord.message" -}}
+    {{- $firing := .Alerts.Firing -}}
+    {{- if $firing -}}
+    {{- $lead := index $firing 0 -}}
+    {{- $rank := 0 -}}
+    {{- $since := $lead.StartsAt -}}
+    {{- range $firing -}}
+    {{- $s := index .Labels "severity" -}}
+    {{- if and (eq $s "critical") (lt $rank 3) }}{{ $lead = . }}{{ $rank = 3 -}}
+    {{- else if and (eq $s "warning") (lt $rank 2) }}{{ $lead = . }}{{ $rank = 2 -}}
+    {{- else if and (eq $s "info") (lt $rank 1) }}{{ $lead = . }}{{ $rank = 1 -}}
+    {{- end -}}
+    {{- if .StartsAt.Before $since }}{{ $since = .StartsAt }}{{ end -}}
+    {{- end -}}
+    {{- $runbook := index $lead.Annotations "runbook_url" -}}
+    {{- $dashboard := index $lead.Annotations "dashboard_url" -}}
+    {{- $action := index $lead.Annotations "action" -}}
+    {{ template "jdw.descriptions" (dict "firing" $firing "resolved" .Alerts.Resolved) -}}
+    {{- template "jdw.objects" (dict "label" "Where" "alerts" $firing) -}}
+    {{- if .Alerts.Resolved -}}
+    {{ template "jdw.objects" (dict "label" "Already over" "alerts" .Alerts.Resolved) -}}
+    {{- end -}}
+    **What to do:** {{ if $action }}{{ template "jdw.cut" (dict "text" $action "max" "400" "hard" "440") }}{{ else if $runbook }}Open the runbook{{ else }}No instructions yet{{ end }}
+    **Since:** <t:{{ $since.Unix }}:t> (<t:{{ $since.Unix }}:R>)
+    {{- if or $runbook $dashboard }}
+    {{ if $runbook }}[Runbook]({{ $runbook }}){{ end }}{{ if and $runbook $dashboard }} · {{ end }}{{ if $dashboard }}[Dashboard]({{ $dashboard }}){{ end }}
+    {{- end -}}
+    {{- end -}}
+    {{- end }}
