@@ -265,12 +265,18 @@ customSkills:
          Argo CD Application status.history (when a merge reached the cluster).
          With execute_prometheus_range_query check
          kube_pod_container_status_restarts_total and node_boot_time_seconds.
+         Ask only for the alert's own namespace or node and that time window.
          A change is a lead, not yet the cause.
-      2. Is the far end of a lost connection stopped on purpose (replicas 0, a
-         planned restart job)? Then say that, and do not blame the client.
-         Look at the alert's time, not only now: kube_statefulset_replicas or
-         kube_deployment_spec_replicas over that range. A cause that the alert
-         text or a runbook calls known is not proven until you see it.
+      2. Was the far end of a lost connection stopped at the alert's time, not
+         only now? Check kube_statefulset_replicas or
+         kube_deployment_spec_replicas over that range, and restart Jobs.
+         - Call it planned work only with evidence that someone meant it: an
+           Argo CD change or a restart Job. Zero replicas alone prove a stop,
+           not a plan. Then do not blame the client.
+         - If the restart is over and the target is still not Ready, planned
+           work is not the answer: find out why it did not come back.
+         - A cause that the alert text or a runbook calls known is not proven
+           until you see it.
       3. If the facts do not prove a cause, say "not found" and name the one
          fact that would decide it.
 
@@ -285,11 +291,14 @@ customSkills:
       node has plenty free. Use execute_prometheus_range_query over the alert's
       time, by namespace, pod and container:
       1. container_memory_working_set_bytes{container!=""} divided by
-         kube_pod_container_resource_limits{resource="memory"}.
+         kube_pod_container_resource_limits{resource="memory"}. It leaves out
+         idle file cache, so a low ratio does not clear the container: compare
+         container_memory_usage_bytes with the limit too.
       2. The rate of container_cpu_cfs_throttled_periods_total divided by the
          rate of container_cpu_cfs_periods_total.
-      3. For page faults or disk load: which containers read most, by the rate
-         of container_fs_reads_total.
+      3. For page faults, the rate of container_memory_failures_total with
+         failure_type="pgmajfault" and scope="container"; for disk load, the
+         rate of container_fs_reads_total. Which containers lead?
       New pods on the node may only be the trigger.
 
   oom-kill:
@@ -299,15 +308,28 @@ customSkills:
       ---
       # Prove which program was killed, then why
 
-      1. Proof is a kernel log line naming the process (talos_dmesg with the
-         node's IP; it shows only recent lines) or a container whose last state
-         reason is OOMKilled (kubernetes_jq_query on pods).
+      1. Any one of these is proof, if its time fits the alert:
+         - a kernel log line naming the process (talos_dmesg with the node's
+           IP; it shows only recent lines)
+         - a Talos OOMController line naming the pod's cgroup. These kills end
+           with reason Error and exit code 137, and node_vmstat_oom_kill does
+           not count them, so a flat counter does not rule them out. See the
+           hugepages-oom runbook.
+         - a container whose last state reason is OOMKilled
+           (kubernetes_jq_query on pods)
       2. Exit code 137 alone proves nothing, and neither does a container that
          is only close to its limit.
-      3. Compare the last state's finishedAt with the time the kill counter
-         node_vmstat_oom_kill rose (execute_prometheus_range_query). An older
-         last state belongs to another event.
-      4. Only then explain why. With no proof, say "not found".
+      3. For a kernel kill, compare the last state's finishedAt with the time
+         node_vmstat_oom_kill{job="node-exporter"} rose
+         (execute_prometheus_range_query). An older last state belongs to
+         another event.
+      4. Only then explain why. With no proof, say that the kill is real but
+         the program is not known.
+
+      HypervisorOOMKill is different: job="pve-node" is a virtual machine
+      host, which talos_dmesg cannot read. The kill is proven, the victim is
+      not. Check which cluster nodes went NotReady or have a new
+      node_boot_time_seconds, and send the person to that host's kernel log.
 
   ci-alert:
     content: |
@@ -315,6 +337,9 @@ customSkills:
       description: Alerts about a CI workflow, GitHub Actions job or repository audit that failed or did not finish
       ---
       # CI alerts
+
+      This does not apply to RepoHealthExporter alerts: for those, read the
+      exporter's own log.
 
       The cause is in the failing run's log, and you have no tool that reads it.
       Say "not found", name the workflow and ask the person to open the log of
