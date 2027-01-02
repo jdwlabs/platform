@@ -252,6 +252,75 @@ customSkills:
       reservation. Caveat: freeing memory lets many pods start at once and
       can tip an overcommitted control-plane node into OOM-thrash.
 
+  start-here:
+    content: |
+      ---
+      description: Read first for every alert, together with any runbook that fits the fault; also for lost connections and unreachable targets
+      ---
+      # First checks for every alert
+
+      1. What changed in the two hours before the alert began? Check this
+         before looking for causes. Use kubernetes_tabular_query or
+         kubernetes_jq_query for new pods, ReplicaSets, Jobs, nodes, events and
+         Argo CD Application status.history (when a merge reached the cluster).
+         With execute_prometheus_range_query check
+         kube_pod_container_status_restarts_total and node_boot_time_seconds.
+         A change is a lead, not yet the cause.
+      2. Is the far end of a lost connection stopped on purpose (replicas 0, a
+         planned restart job)? Then say that, and do not blame the client.
+         Look at the alert's time, not only now: kube_statefulset_replicas or
+         kube_deployment_spec_replicas over that range. A cause that the alert
+         text or a runbook calls known is not proven until you see it.
+      3. If the facts do not prove a cause, say "not found" and name the one
+         fact that would decide it.
+
+  own-limit:
+    content: |
+      ---
+      description: Memory, CPU, page cache, major page fault, disk read or slowness alerts on a node or pod
+      ---
+      # Check the container's own limit before blaming the node
+
+      A container at its own memory or CPU limit can thrash or stall while the
+      node has plenty free. Use execute_prometheus_range_query over the alert's
+      time, by namespace, pod and container:
+      1. container_memory_working_set_bytes{container!=""} divided by
+         kube_pod_container_resource_limits{resource="memory"}.
+      2. The rate of container_cpu_cfs_throttled_periods_total divided by the
+         rate of container_cpu_cfs_periods_total.
+      3. For page faults or disk load: which containers read most, by the rate
+         of container_fs_reads_total.
+      New pods on the node may only be the trigger.
+
+  oom-kill:
+    content: |
+      ---
+      description: Out-of-memory kill alerts, OOMKilled pods and exit code 137
+      ---
+      # Prove which program was killed, then why
+
+      1. Proof is a kernel log line naming the process (talos_dmesg with the
+         node's IP; it shows only recent lines) or a container whose last state
+         reason is OOMKilled (kubernetes_jq_query on pods).
+      2. Exit code 137 alone proves nothing, and neither does a container that
+         is only close to its limit.
+      3. Compare the last state's finishedAt with the time the kill counter
+         node_vmstat_oom_kill rose (execute_prometheus_range_query). An older
+         last state belongs to another event.
+      4. Only then explain why. With no proof, say "not found".
+
+  ci-alert:
+    content: |
+      ---
+      description: Alerts about a CI workflow, GitHub Actions job or repository audit that failed or did not finish
+      ---
+      # CI alerts
+
+      The cause is in the failing run's log, and you have no tool that reads it.
+      Say "not found", name the workflow and ask the person to open the log of
+      the failed run at the alert's time. Exporter metrics or logs in the
+      cluster describe the exporter, not that run.
+
 # false = chart provisions the read-only ClusterRole (get/list/watch) AND keeps
 # the kubernetes/core+logs toolsets. true means "BYO RBAC": it strips those
 # toolsets and renders only a bare ServiceAccount, leaving Holmes blind.
