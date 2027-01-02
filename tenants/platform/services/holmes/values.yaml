@@ -266,6 +266,8 @@ customSkills:
          With execute_prometheus_range_query check
          kube_pod_container_status_restarts_total and node_boot_time_seconds.
          Ask only for the alert's own namespace or node and that time window.
+         Applications are in namespace argocd: pick those whose destination is
+         the alert's namespace.
          A change is a lead, not yet the cause.
       2. Was the far end of a lost connection stopped at the alert's time, not
          only now? Check kube_statefulset_replicas or
@@ -293,13 +295,18 @@ customSkills:
       1. container_memory_working_set_bytes{container!=""} divided by
          kube_pod_container_resource_limits{resource="memory"}. It leaves out
          idle file cache, so a low ratio does not clear the container: compare
-         container_memory_usage_bytes with the limit too.
+         container_memory_usage_bytes with the limit too. Usage near the
+         limit is normal with file cache. It counts only if the same container
+         also has many major page faults or disk reads.
       2. The rate of container_cpu_cfs_throttled_periods_total divided by the
          rate of container_cpu_cfs_periods_total.
       3. For page faults, the rate of container_memory_failures_total with
          failure_type="pgmajfault" and scope="container"; for disk load, the
          rate of container_fs_reads_total. Which containers lead?
       New pods on the node may only be the trigger.
+
+      This does not apply to job="pve-node" hosts: virtual machines use their
+      memory, and container metrics do not show those.
 
   oom-kill:
     content: |
@@ -341,9 +348,13 @@ customSkills:
       This does not apply to RepoHealthExporter alerts: for those, read the
       exporter's own log.
 
-      The cause is in the failing run's log, and you have no tool that reads it.
-      Say "not found", name the workflow and ask the person to open the log of
-      the failed run at the alert's time. Exporter metrics or logs in the
+      If the alert text already states the finding, for example AdminBypassMerge
+      with a list of pull requests, report that finding.
+
+      Otherwise the cause is in the failing run's log, and you have no tool that
+      reads it. Say "not found", name the workflow and ask the person to open
+      the log of the failed run at the alert's time. Pass on the alert's run_url
+      if it has one. Exporter metrics or logs in the
       cluster describe the exporter, not that run.
 
 # false = chart provisions the read-only ClusterRole (get/list/watch) AND keeps
