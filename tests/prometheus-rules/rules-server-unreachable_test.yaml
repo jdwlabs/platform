@@ -82,7 +82,9 @@ tests:
               pod: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock-0
               container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
             exp_annotations:
-              summary: "Minecraft server is not Ready"
+              resolved_summary: "The FWB server is ready again"
+              action: "Is planned work running? Then wait. If not, read the server's log. Do not stop, restart or delete the server: if its disk is read-only, a restart can lose world data."
+              summary: "The FWB server is not ready: players cannot join"
               description: >-
                 The Bedrock server container has failed its kubelet readiness probe (mc-monitor status-bedrock against
                 127.0.0.1:31132) for ten minutes, so players cannot join either. The container restarts itself on a
@@ -116,7 +118,9 @@ tests:
               pod: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock-0
               container: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
             exp_annotations:
-              summary: "Minecraft server is not Ready"
+              resolved_summary: "The FWB server is ready again"
+              action: "Is planned work running? Then wait. If not, read the server's log. Do not stop, restart or delete the server: if its disk is read-only, a restart can lose world data."
+              summary: "The FWB server is not ready: players cannot join"
               description: >-
                 The Bedrock server container has failed its kubelet readiness probe (mc-monitor status-bedrock against
                 127.0.0.1:31132) for ten minutes, so players cannot join either. The container restarts itself on a

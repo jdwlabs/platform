@@ -22,7 +22,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Certificate {{ $labels.name }} in {{ $labels.namespace }} has expired"
+            action: "Read the certificate's events and the renewal order; check the DNS challenge."
+            summary: "A web security certificate has expired; sites will show errors"
+            resolved_summary: "Sites show a valid web security certificate again"
             description: "Certificate {{ $labels.name }} expired {{ $value | humanizeDuration }} ago."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#4-tls-certs"
         - alert: CertManagerNotReady

@@ -48,7 +48,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. The
                 agent reconnects on its own inside a couple of minutes for an ordinary server restart or protocol bump,
@@ -68,7 +70,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. The
                 agent reconnects on its own inside a couple of minutes for an ordinary server restart or protocol bump,
@@ -124,7 +128,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "No connection signal exists for the Minecraft chat agent"
+              resolved_summary: "The chat helper's in-game status reports again"
+              action: "Check that the chat agent is running and being collected."
+              summary: "Nothing reports whether the FWB chat helper is in game"
               description: >-
                 mc_agent_connected has not been scraped from jdwillmsen-prd for fifteen minutes. The agent may be
                 connected fine, but nothing can now tell you if it is not — its presence series come from the same pod,
@@ -162,7 +168,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -216,7 +224,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -256,7 +266,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -290,7 +302,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -329,7 +343,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -349,7 +365,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -393,7 +411,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -413,7 +433,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -433,7 +455,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -453,7 +477,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -473,7 +499,9 @@ tests:
               namespace: jdwillmsen-prd
               actor: agent
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. A parked
                 agent never raises this; check `tools/mc presence ls` first if you did not expect it to be present. The
@@ -516,7 +544,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "Minecraft chat agent has lost its Bedrock session"
+              resolved_summary: "The FWB chat helper is back in the game"
+              action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+              summary: "The FWB chat helper is not in the game (players can still play)"
               description: >-
                 The chat agent should be in the world and has been out of it for most of the last ten minutes. The
                 agent reconnects on its own inside a couple of minutes for an ordinary server restart or protocol bump,

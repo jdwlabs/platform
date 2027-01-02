@@ -14,7 +14,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
             exp_annotations:
-              summary: "Proxmox host pve5 killed a process for lack of memory"
+              resolved_summary: "No new program stopped for lack of memory in the last while"
+              action: "Change nothing yet: list running VMs and free memory. Start a VM only if its full memory fits."
+              summary: "A physical server ran out of memory and killed something"
               description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -29,7 +31,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
             exp_annotations:
-              summary: "Proxmox host pve5 killed a process for lack of memory"
+              resolved_summary: "No new program stopped for lack of memory in the last while"
+              action: "Change nothing yet: list running VMs and free memory. Start a VM only if its full memory fits."
+              summary: "A physical server ran out of memory and killed something"
               description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -54,7 +58,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, job: pve-node, host: pve5, instance: "h:9100"}
             exp_annotations:
-              summary: "Proxmox host pve5 killed a process for lack of memory"
+              resolved_summary: "No new program stopped for lack of memory in the last while"
+              action: "Change nothing yet: list running VMs and free memory. Start a VM only if its full memory fits."
+              summary: "A physical server ran out of memory and killed something"
               description: "The kernel on pve5 ran out of memory and killed something, most likely a guest VM. Check at once which VMs still run."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 

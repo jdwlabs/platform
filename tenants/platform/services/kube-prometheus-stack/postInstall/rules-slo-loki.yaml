@@ -72,7 +72,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Loki burning error budget fast (14.4x)"
+            summary: "The log store is returning many errors"
+            action: "Nothing yet; if still there after 30 minutes, read the log store's log."
+            resolved_summary: "The log store returns clean answers again"
             description: "Loki 5xx ratio over 1h and 5m both exceed 14.4x the 99.9% SLO budget; at this rate the 30-day budget is gone in ~2 days."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
         # Medium burn: 6x burn rate, 6h + 30m windows. Pages but with a slower
@@ -86,7 +88,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Loki burning error budget (6x)"
+            summary: "The log store has had errors for hours"
+            action: "Read the log store's log for repeating errors."
+            resolved_summary: "The log store is answering without errors"
             description: "Loki 5xx ratio over 6h and 30m both exceed 6x the 99.9% SLO budget; sustained degradation is consuming the budget."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
         # Slow burn: 1x burn rate, 3d + 6h windows. Ticket-grade, not a page;

@@ -50,7 +50,9 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive has 5.5GiB free"
+              resolved_summary: "Backup storage has room for database backups again"
+              action: "See what fills the backup Drive; how to free space is the owner's call. Delete no backups."
+              summary: "Backup storage online is nearly full; database backups will fail"
               description: "Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
       # No sample since 6h: the last reading still counts.
@@ -62,7 +64,9 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive has 5.5GiB free"
+              resolved_summary: "Backup storage has room for database backups again"
+              action: "See what fills the backup Drive; how to free space is the owner's call. Delete no backups."
+              summary: "Backup storage online is nearly full; database backups will fail"
               description: "Under 6 GiB is left on the Google Drive that holds the PostgreSQL and LiteLLM dumps. Once it is full both backup jobs fail and cannot recover on their own."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
@@ -88,7 +92,9 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive is on course to fill in 6d 12h 0m 0s"
+              resolved_summary: "Backup storage has room for more than a week"
+              action: "Check what grew on the backup Drive this week."
+              summary: "Backup storage online will be full within a week"
               description: "At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be full within 7 days."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 
@@ -107,7 +113,9 @@ tests:
               namespace: database
               backup_job: postgres-backup
             exp_annotations:
-              summary: "The backup Drive is on course to fill in 3d 21h 0m 0s"
+              resolved_summary: "Backup storage has room for more than a week"
+              action: "Check what grew on the backup Drive this week."
+              summary: "Backup storage online will be full within a week"
               description: "At the rate free space has fallen over the past week, the Google Drive holding the database dumps will be full within 7 days."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#backups"
 

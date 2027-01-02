@@ -354,6 +354,113 @@ defaultRules:
     # Replaced by postInstall/rules-memory-overcommit.yaml, which leaves out the
     # requests of pods that are stopped by hand when a large worker fails.
     KubeMemoryOvercommit: true
+  # Replaces annotations only, so expressions and thresholds stay the chart's own.
+  # An entry applies to every severity of that alert name.
+  additionalRuleAnnotations:
+    # node-exporter alerts carry only an address, which the message drops, so the
+    # server's name is looked up while the alert fires.
+    NodeFilesystemSpaceFillingUp:
+      summary: "A disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} will be full soon"
+      action: "See what is filling the disk; delete nothing until you know what it is."
+      resolved_summary: "The disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is no longer about to fill up"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    NodeFilesystemAlmostOutOfSpace:
+      summary: "A disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is almost full"
+      action: "See what is filling the disk; delete nothing until you know what it is."
+      resolved_summary: "The disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} has free space again"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    NodeFilesystemFilesFillingUp:
+      summary: "A disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} will soon run out of file slots"
+      action: "Find what is creating very many files; delete nothing yet."
+      resolved_summary: "The disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is no longer about to run out of file slots"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    NodeFilesystemAlmostOutOfFiles:
+      summary: "A disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} has almost no file slots left"
+      action: "Find what is creating very many files; delete nothing yet."
+      resolved_summary: "The disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} has file slots to spare again"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    NodeRAIDDegraded:
+      summary: "A disk set on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is degraded"
+      action: "Read the disk set's status on that server; remove or replace nothing yet."
+      resolved_summary: "The disk set on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is no longer reported degraded"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    NodeFileDescriptorLimit:
+      summary: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is running out of open file slots"
+      action: "Find the program holding very many open files."
+      resolved_summary: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} has open file slots to spare again"
+      object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
+    AlertmanagerFailedReload:
+      summary: "A change to the alert settings was rejected; the old settings still run"
+      action: "Check the last change to the alert settings and read the Alertmanager log for the rejected line."
+      resolved_summary: "The new alert settings are accepted and running"
+    etcdInsufficientMembers:
+      summary: "The cluster has lost its control: most control servers are gone"
+      action: "Ask whether planned work is running; then check the control servers on Proxmox. Do not reset or wipe any."
+      resolved_summary: "Most control servers are back in place"
+    etcdNoLeader:
+      summary: "A control server cannot agree with the others"
+      action: "Check whether all control servers are up and can reach each other; change nothing yet."
+      resolved_summary: "The control servers agree with each other again"
+    etcdHighNumberOfFailedGRPCRequests:
+      summary: "Many requests to the cluster database fail"
+      action: "Check control server disk and CPU load and what changed in the last hour."
+      resolved_summary: "Requests to the cluster database succeed again"
+    etcdDatabaseQuotaLowSpace:
+      summary: "The cluster database is almost full; soon no changes can be made"
+      action: "Delete nothing; find what is writing so many objects and ask before compacting the database."
+      resolved_summary: "The cluster database has room for changes again"
+    KubeAPIErrorBudgetBurn:
+      summary: "The cluster's control service is failing more requests than it should"
+      action: "Check control server health and load, and what changed recently."
+      resolved_summary: "The cluster's control service answers requests again"
+    KubeStateMetricsListErrors:
+      summary: "Monitoring may be missing what is running in the cluster"
+      action: "Read the inventory service's (kube-state-metrics) log for the errors."
+      resolved_summary: "Monitoring lists what runs in the cluster without errors again"
+    KubeStateMetricsWatchErrors:
+      summary: "Monitoring may be showing old information about the cluster"
+      action: "Read the inventory service's (kube-state-metrics) log for the errors."
+      resolved_summary: "Monitoring shows current information about the cluster"
+    KubePersistentVolumeFillingUp:
+      summary: "An app's storage is almost full or filling fast; it may stop saving data"
+      action: "Delete nothing; find what is filling the volume and ask before growing it."
+      resolved_summary: "The app's storage has room to save data again"
+    KubePersistentVolumeInodesFillingUp:
+      summary: "An app's storage is running out of room for new files"
+      action: "Find the folder with very many small files; delete nothing yet."
+      resolved_summary: "The app's storage has room for new files again"
+    KubePersistentVolumeErrors:
+      summary: "Storage for an app could not be set up or has failed"
+      action: "Read the volume's error and check the NAS and storage system; delete no volume."
+      resolved_summary: "The storage error is no longer reported"
+    KubeAPIDown:
+      summary: "Monitoring cannot reach the cluster's control service"
+      action: "Ask whether control server work is running; then check the control servers on Proxmox."
+      resolved_summary: "Monitoring can reach the cluster's control service again"
+    KubeControllerManagerDown:
+      summary: "Monitoring cannot see the service that repairs failed apps"
+      action: "Check the control servers and the controller service on each; restart nothing during planned work."
+      resolved_summary: "Monitoring can see the service that repairs failed apps again"
+    KubeletDown:
+      summary: "Monitoring has lost sight of all server agents"
+      action: "Check what changed in monitoring access; see whether the servers themselves are fine."
+      resolved_summary: "Monitoring sees server agents again"
+    KubeSchedulerDown:
+      summary: "Monitoring cannot see the service that places apps on servers"
+      action: "Check the scheduler on the control servers; restart nothing during planned work."
+      resolved_summary: "Monitoring can see the service that places apps on servers again"
+    PrometheusBadConfig:
+      summary: "A monitoring change was rejected; the old rules still run"
+      action: "Check the last monitoring change and read the rejected line in the Prometheus log."
+      resolved_summary: "The new monitoring rules are accepted and running"
+    PrometheusRuleFailures:
+      summary: "Some alert checks are failing, so problems may go unnoticed"
+      action: "Find the failing rule in the Prometheus rules page and check the last change."
+      resolved_summary: "The alert checks are succeeding again"
+    PrometheusTargetSyncFailure:
+      summary: "A broken setting stops monitoring from watching some things"
+      action: "Check the last change to monitoring target definitions."
+      resolved_summary: "Monitoring watches everything its settings cover"
   # The node-exporter mount-points override above deliberately exports the CSI
   # staging mounts so a read-only volume is visible. Capacity on those volumes
   # is already alerted from kubelet_volume_stats in rules-storage-capacity.yaml,

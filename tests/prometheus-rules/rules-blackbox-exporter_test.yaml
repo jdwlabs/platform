@@ -33,7 +33,9 @@ tests:
               instance: "192.168.1.199:6443"
               severity: critical
             exp_annotations:
-              summary: "Load-balancer address probe kube-api-lb failing"
+              resolved_summary: "The front door is up and web apps open again"
+              action: "Check first whether the physical server it runs on is up (today pve5)."
+              summary: "The front door is down: web apps and cluster access fail"
               description: >-
                 The probe of 192.168.1.199:6443 (kube-api-lb) on the
                 HAProxy VM has failed for 2m. This address fronts the Kubernetes
@@ -98,14 +100,18 @@ tests:
               target: kube-api-lb
               severity: critical
             exp_annotations:
-              summary: "Load-balancer address probe kube-api-lb has stopped reporting"
+              resolved_summary: "The front door's status can be checked again"
+              action: "Check the probe service is running and both front door targets exist."
+              summary: "Cannot check whether the front door is up"
               description: "No probe_success series found for kube-api-lb for 10m — the blackbox-exporter deployment or that target's ServiceMonitor may be down. An outage of the address fronting the Kubernetes API and ingress would go unnoticed on this path until it is fixed."
               runbook_url: "https://github.com/jdwlabs/infrastructure/blob/main/scenarios/haproxy-vm-rebuild.md"
           - exp_labels:
               target: gateway-https-lb
               severity: critical
             exp_annotations:
-              summary: "Load-balancer address probe gateway-https-lb has stopped reporting"
+              resolved_summary: "The front door's status can be checked again"
+              action: "Check the probe service is running and both front door targets exist."
+              summary: "Cannot check whether the front door is up"
               description: "No probe_success series found for gateway-https-lb for 10m — the blackbox-exporter deployment or that target's ServiceMonitor may be down. An outage of the address fronting the Kubernetes API and ingress would go unnoticed on this path until it is fixed."
               runbook_url: "https://github.com/jdwlabs/infrastructure/blob/main/scenarios/haproxy-vm-rebuild.md"
       - eval_time: 11m
@@ -131,7 +137,9 @@ tests:
               target: kube-api-lb
               severity: critical
             exp_annotations:
-              summary: "Load-balancer address probe kube-api-lb has stopped reporting"
+              resolved_summary: "The front door's status can be checked again"
+              action: "Check the probe service is running and both front door targets exist."
+              summary: "Cannot check whether the front door is up"
               description: "No probe_success series found for kube-api-lb for 10m — the blackbox-exporter deployment or that target's ServiceMonitor may be down. An outage of the address fronting the Kubernetes API and ingress would go unnoticed on this path until it is fixed."
               runbook_url: "https://github.com/jdwlabs/infrastructure/blob/main/scenarios/haproxy-vm-rebuild.md"
       - eval_time: 11m
@@ -159,7 +167,9 @@ tests:
               instance: "192.168.1.200:22"
               severity: critical
             exp_annotations:
-              summary: "Host pve1 unreachable on :22"
+              resolved_summary: "The physical servers and NAS can be reached"
+              action: "Ask whether planned work is running, then check the machine's power and network."
+              summary: "A physical server or the NAS cannot be reached"
               description: "TCP connect to pve1-mgmt (pve1) has failed for 5m. This host has no in-cluster identity (bare hypervisor/NAS) — recovery may require Wake-on-LAN or physical access. See runbook."
               runbook_url: "https://github.com/jdwlabs/infrastructure/blob/main/scenarios/host-remote-power-recovery.md"
 
@@ -215,7 +225,9 @@ tests:
               instance: "192.168.1.200:22"
               severity: critical
             exp_annotations:
-              summary: "Host pve1 unreachable on :22"
+              resolved_summary: "The physical servers and NAS can be reached"
+              action: "Ask whether planned work is running, then check the machine's power and network."
+              summary: "A physical server or the NAS cannot be reached"
               description: "TCP connect to pve1-mgmt (pve1) has failed for 5m. This host has no in-cluster identity (bare hypervisor/NAS) — recovery may require Wake-on-LAN or physical access. See runbook."
               runbook_url: "https://github.com/jdwlabs/infrastructure/blob/main/scenarios/host-remote-power-recovery.md"
       # A surviving replica is still reporting, so the probe is not stale.
@@ -247,7 +259,9 @@ tests:
               host: pve1
               severity: critical
             exp_annotations:
-              summary: "No reachability probe result for pve1 in 3m"
+              resolved_summary: "Reachability of every server is known again"
+              action: "Check both probe copies are running on different servers."
+              summary: "Reachability of a server is unknown"
               description: >-
                 pve1-mgmt (pve1) was being probed within
                 the last hour and no exporter replica has reported a result for 3
@@ -383,7 +397,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to container-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -421,7 +437,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to authui-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -459,7 +477,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to usersui-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -497,7 +517,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to rolesui-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -535,7 +557,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to usersrole-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -573,7 +597,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to profile-service-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -611,7 +637,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "Ingress-path probe to servicediscovery-prd-ingress failing"
+              resolved_summary: "The web app answers again"
+              action: "Ask whether a release or planned work is running, then check the app and the web gateway."
+              summary: "A web app is not answering; people cannot use it"
               description: "No answer, wrong status or missing content for 5m. Check the app's pods and last release, then the gateway path. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 6m
@@ -718,7 +746,9 @@ tests:
               env: prd
               severity: critical
             exp_annotations:
-              summary: "No probe result for authui-prd-ingress"
+              resolved_summary: "Whether each web app answers is known again"
+              action: "Check the probe copies and that target."
+              summary: "Whether a web app answers is unknown"
               description: "Its state is unknown: no replica has reported for 3m. Check the blackbox-exporter pods and this target. See runbook."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
       - eval_time: 12m

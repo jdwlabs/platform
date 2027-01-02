@@ -81,7 +81,9 @@ tests:
               tenant: jdwillmsen
               namespace: jdwillmsen-prd
             exp_annotations:
-              summary: "The Minecraft volume check is running but failing"
+              resolved_summary: "The check of the FWB world disk has stopped failing"
+              action: "Read the log of the last failed check. If it says \"no route to host\", wait for the next run in 5 minutes. If the disk is read-only, do not stop, restart or delete anything: the world must be copied first."
+              summary: "The check that watches the FWB world disk keeps failing"
               description: >-
                 2 runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in
                 the last 30 minutes. The check only reports: nothing deletes or
@@ -116,7 +118,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume check exists for the Minecraft server"
+              resolved_summary: "The check of the FWB world disk is scheduled again"
+              action: "Ask whether it was paused on purpose. Until it is back, look for \"Read-only file system\" in the server's log; if it is there, do not stop, restart or delete anything."
+              summary: "Nothing watches the FWB world disk: its check is not scheduled"
               description: >-
                 The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
                 either suspended, deleted, or was never created in
@@ -154,7 +158,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume check exists for the Minecraft server"
+              resolved_summary: "The check of the FWB world disk is scheduled again"
+              action: "Ask whether it was paused on purpose. Until it is back, look for \"Read-only file system\" in the server's log; if it is there, do not stop, restart or delete anything."
+              summary: "Nothing watches the FWB world disk: its check is not scheduled"
               description: >-
                 The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
                 either suspended, deleted, or was never created in
@@ -275,7 +281,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume check exists for the Minecraft server"
+              resolved_summary: "The check of the FWB world disk is scheduled again"
+              action: "Ask whether it was paused on purpose. Until it is back, look for \"Read-only file system\" in the server's log; if it is there, do not stop, restart or delete anything."
+              summary: "Nothing watches the FWB world disk: its check is not scheduled"
               description: >-
                 The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
                 either suspended, deleted, or was never created in
@@ -299,7 +307,9 @@ tests:
               namespace: jdwillmsen-prd
               cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
             exp_annotations:
-              summary: "No scheduled volume check exists for the Minecraft server"
+              resolved_summary: "The check of the FWB world disk is scheduled again"
+              action: "Ask whether it was paused on purpose. Until it is back, look for \"Read-only file system\" in the server's log; if it is there, do not stop, restart or delete anything."
+              summary: "Nothing watches the FWB world disk: its check is not scheduled"
               description: >-
                 The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is
                 either suspended, deleted, or was never created in

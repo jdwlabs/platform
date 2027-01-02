@@ -102,7 +102,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Host {{ $labels.host }} CPU averaging {{ $value | printf \"%.0f\" }}C over 5m — thermal shutdown likely"
+            action: "Check load and cooling. Before stopping any VM (not a control plane or the load balancer), ask if planned work is running."
+            summary: "A server is so hot it may switch itself off"
+            resolved_summary: "The server no longer reports overheating. Check that it is still switched on"
             description: >-
               CPU temperature on {{ $labels.host }} has averaged 95C or more
               for 5 minutes, within reach of the thermal trip point at which

@@ -23,7 +23,9 @@ data:
             labels:
               severity: critical
             annotations:
-              summary: "TrueNAS refused a truenas-csi login: stop the driver"
+              action: "Stop the truenas-csi driver as the runbook says. Scaling it down does not hold."
+              summary: "The NAS refused the storage driver's sign-in"
+              resolved_summary: "No new refused sign-ins from the storage driver"
               description: >-
                 Stop both truenas-csi workloads now (Deployment truenas-csi-controller and DaemonSet
                 truenas-csi-node): every pod retries the same API key without limit, and repeated failures

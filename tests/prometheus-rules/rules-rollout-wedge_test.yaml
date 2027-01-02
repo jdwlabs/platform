@@ -62,7 +62,9 @@ tests:
               namespace: jdwillmsen-prd
               statefulset: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
             exp_annotations:
-              summary: "Minecraft server StatefulSet cannot roll out its current revision"
+              resolved_summary: "The FWB server runs its current settings again"
+              action: "Do not delete or restart the server. Read its log first, then follow \"Superseded revision\" in the joinability runbook."
+              summary: "A change to the FWB server is stuck and will not arrive by itself"
               description: >-
                 The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
                 minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the
@@ -83,7 +85,9 @@ tests:
               namespace: jdwillmsen-prd
               statefulset: jdwillmsen-minecraft-fwb-prd-minecraft-bedrock
             exp_annotations:
-              summary: "Minecraft server StatefulSet cannot roll out its current revision"
+              resolved_summary: "The FWB server runs its current settings again"
+              action: "Do not delete or restart the server. Read its log first, then follow \"Superseded revision\" in the joinability runbook."
+              summary: "A change to the FWB server is stuck and will not arrive by itself"
               description: >-
                 The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
                 minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the

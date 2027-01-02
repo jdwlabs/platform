@@ -16,7 +16,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Loki error rate above 10% on route {{ $labels.route }}"
+            summary: "The log store is failing requests on route {{ $labels.route }}"
+            action: "Read the log store's own log and check its storage on the NAS."
+            resolved_summary: "The log store no longer reports failed requests"
             description: "Loki is returning 5xx errors at {{ $value }}% on route {{ $labels.route }}."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
         - alert: LokiIngestionRateDropped

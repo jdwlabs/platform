@@ -30,7 +30,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Route metrics are missing"
+            action: "Check by hand whether an admin page is open, then fix kube-state-metrics."
+            summary: "Open admin pages can no longer be detected"
+            resolved_summary: "Open admin pages are detected again"
             description: "kube-state-metrics exports no HTTPRoute at all, so an open or overdue admin page would raise no alert. Check its logs, its permission to list httproutes and its custom resource config."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
 
@@ -45,7 +47,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Admin page '{{ $labels.name }}' is still public past its limit"
+            action: 'Ask an agent to close it now. By hand: delete its route as the runbook says, then run the admin page workflow with "close all" to be sure.'
+            summary: "An admin page is still open to the internet past its time limit"
+            resolved_summary: "No admin page is reported open past its limit any more"
             description: "The temporary route admin-switch/{{ $labels.name }} should have been removed at least 10 minutes ago. Delete it: kubectl -n admin-switch delete httproute {{ $labels.name }}."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
 
@@ -56,7 +60,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "The admin page switch is down"
+            summary: "The tool that opens and closes admin pages is down"
+            action: "Check the switch is running. If a page is open, remove its route by hand and run the workflow with close all."
+            resolved_summary: "The tool that opens and closes admin pages runs again"
             description: "No page can be opened, and an open page will not be closed. Check the pod in admin-switch and delete any HTTPRoute there by hand. A page whose request is still in its window opens again when the switch returns, so also run the workflow with close all."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
 
@@ -68,7 +74,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "The admin page switch has not read GitHub for 30 minutes"
+            summary: "Admin page requests are not being picked up"
+            action: "Read the switch log for the GitHub error, often a rate limit."
+            resolved_summary: "Admin page requests are picked up again"
             description: "Requests are not being acted on, including close all. Open pages still close at their own limit. Check the pod's logs for the GitHub error, most likely the hourly unauthenticated rate limit."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#14-opening-an-admin-page-from-the-internet"
 

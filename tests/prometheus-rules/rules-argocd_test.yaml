@@ -53,7 +53,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, name: s}
             exp_annotations: &three
-              summary: "ArgoCD ApplicationSet s lost applications or is gone"
+              resolved_summary: "The missing apps alert has cleared. A planned removal clears it too"
+              action: "Check recent merges for a planned removal before doing anything."
+              summary: "Some apps have disappeared from the deployment system"
               description: >-
                 First check whether this removal was planned: recent merges to tenants/ or bootstrap/ here and, for a
                 -deployments set, to argocd/ in the tenant's deployments repo. ApplicationSet s now owns
@@ -91,7 +93,9 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, name: s}
             exp_annotations:
-              summary: "ArgoCD ApplicationSet s lost applications or is gone"
+              resolved_summary: "The missing apps alert has cleared. A planned removal clears it too"
+              action: "Check recent merges for a planned removal before doing anything."
+              summary: "Some apps have disappeared from the deployment system"
               description: >-
                 First check whether this removal was planned: recent merges to tenants/ or bootstrap/ here and, for a
                 -deployments set, to argocd/ in the tenant's deployments repo. ApplicationSet s now owns

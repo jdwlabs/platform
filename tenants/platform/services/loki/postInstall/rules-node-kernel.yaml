@@ -26,7 +26,9 @@ data:
             labels:
               severity: critical
             annotations:
-              summary: "Kernel reported a filesystem fault on node {{ $labels.node }}"
+              action: "Stop, restart or delete nothing: a Minecraft world may have to be copied first. Ask an agent to confirm the fault in that server's kernel log and to follow the runbook."
+              summary: "A data disk has faulted; apps there may be unable to save"
+              resolved_summary: "No new disk faults in the log. Check that apps can save"
               description: "{{ $value }} ext4/journal error line(s) in the last 5m on {{ $labels.node }}. The volume is likely latched read-only even though /proc/mounts still reports rw; workloads on it will fail writes until it is remounted."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
           # Upstream of the filesystem fault: an iSCSI session that drops for

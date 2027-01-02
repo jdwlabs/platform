@@ -56,7 +56,10 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "CSI volume mounted read-only on {{ $labels.instance }}"
+            action: "Find the app using that disk, then open the runbook. If it is a Minecraft server, do not stop, restart or delete it: the world must be copied first."
+            summary: "A data disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} became read-only; an app cannot save"
+            resolved_summary: "The disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} is no longer reported read-only. Check that the app can save"
+            object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
             description: "{{ $labels.mountpoint }} on {{ $labels.instance }} ({{ $labels.device }}) is mounted read-only. Writes to the workload using it are failing with EROFS."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
         # This does NOT detect the read-only latch, and must not be read as if
@@ -92,6 +95,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "{{ $labels.driver_name }} cannot stage a volume on {{ $labels.instance }}"
+            summary: "An app cannot attach its data disk on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} and is stuck ({{ $labels.driver_name }})"
+            action: "Read the storage driver log on that server to find the volume. Do not stop, restart or delete a Minecraft server: its world must be copied first."
+            resolved_summary: "No new failed disk attach on {{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ else }}a server{{ end }} in the last while"
+            object: "{{ with printf `last_over_time(node_uname_info{instance=~\"%s:.*\"}[1h])` (reReplaceAll \":.*\" \"\" $labels.instance) | query }}{{ . | first | label \"nodename\" }}{{ end }}"
             description: "{{ $labels.method_name }} on {{ $labels.instance }} has been failing for 15m at {{ $value | humanize }}/s. A workload there is stuck without its volume; the metric does not name which one. If the driver runs fsck on stage, the filesystem likely needs manual repair."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

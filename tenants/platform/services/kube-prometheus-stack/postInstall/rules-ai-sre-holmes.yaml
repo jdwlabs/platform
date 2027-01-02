@@ -27,7 +27,9 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Holmes, the alert investigator, is down"
+            action: "Check whether platform work is planned, then read the investigator's recent log and events."
+            summary: "Alert investigator is down: problems are not being looked into"
+            resolved_summary: "Alert investigations are running again"
             description: "platform-holmes-holmes has had no available replica, or no metric, for 15m. No alert is being investigated and warnings reach nobody: read them from the Alertmanager UI."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
 
@@ -68,6 +70,8 @@ spec:
             severity: critical
             namespace: ai-sre
           annotations:
-            summary: "Alert investigations keep failing"
+            action: "Read the relay log for why investigations failed, then follow the runbook for that error."
+            summary: "Problems are being looked into, but the investigations keep failing"
+            resolved_summary: "Alert investigations are completing again"
             description: "{{ $value | printf \"%.0f\" }} investigations failed in the last 2h and they are still failing. Some may have succeeded. Read warnings from the Alertmanager UI until this clears."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

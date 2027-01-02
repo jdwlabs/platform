@@ -292,7 +292,9 @@ tests:
               device: nvme0
               severity: critical
             exp_annotations:
-              summary: "Host pve2 drive nvme0 reports a fault"
+              resolved_summary: "No new drive fault is reported. The drive was not repaired; ask first"
+              action: "Check a fresh backup of that server's data exists, then read the drive's health values."
+              summary: "A server's only drive reports a fault and may fail"
               description: >-
                 Wear 108%, spare 97%, critical warning bits 5, health check passed 0, media errors 2. Check the drive, make sure a fresh cluster backup exists
                 and ask the owner about a replacement. See runbook.
@@ -302,7 +304,9 @@ tests:
               device: nvme0
               severity: critical
             exp_annotations:
-              summary: "Host pve3 drive nvme0 reports a fault"
+              resolved_summary: "No new drive fault is reported. The drive was not repaired; ask first"
+              action: "Check a fresh backup of that server's data exists, then read the drive's health values."
+              summary: "A server's only drive reports a fault and may fail"
               description: >-
                 Wear unknown, spare unknown, critical warning bits 4, health check passed unknown, media errors unknown. Check the drive, make sure a fresh cluster backup exists
                 and ask the owner about a replacement. See runbook.

@@ -170,7 +170,9 @@ tests:
               job: github-repo-health-exporter
               namespace: monitoring
             exp_annotations:
-              summary: "github-repo-health-exporter metrics are not being scraped"
+              resolved_summary: "Code check status is visible again"
+              action: "Check the exporter is running and its metrics target exists."
+              summary: "Cannot see whether code checks are passing"
               description: "Prometheus has not scraped github-repo-health-exporter for 15m, or the target has vanished from service discovery. Every repo-health alert is keyed on its series and is blind until this is fixed."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"
       # absent() carries the equality matchers of its selector as labels.
@@ -182,6 +184,8 @@ tests:
               job: github-repo-health-exporter
               namespace: monitoring
             exp_annotations:
-              summary: "github-repo-health-exporter metrics are not being scraped"
+              resolved_summary: "Code check status is visible again"
+              action: "Check the exporter is running and its metrics target exists."
+              summary: "Cannot see whether code checks are passing"
               description: "Prometheus has not scraped github-repo-health-exporter for 15m, or the target has vanished from service discovery. Every repo-health alert is keyed on its series and is blind until this is fixed."
               runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#8-observability-quick-refs"

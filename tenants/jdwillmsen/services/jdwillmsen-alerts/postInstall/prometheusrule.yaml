@@ -90,7 +90,9 @@ spec:
             namespace: jdwillmsen-prd
             cronjob: jdwillmsen-minecraft-fwb-prd-backup
           annotations:
-            summary: "No scheduled backup exists for the Minecraft world"
+            action: "Ask whether it was paused on purpose. If not, have it switched on again in the deployment repo (a change by hand is undone at once)."
+            summary: "No nightly FWB backup is scheduled: the world is not being copied"
+            resolved_summary: "The nightly FWB backup is scheduled again"
             description: >-
               The CronJob jdwillmsen-minecraft-fwb-prd-backup is either suspended, deleted, or was never created in
               jdwillmsen-prd. Nothing is copying the world, and the backup exporter goes on publishing whatever it last
@@ -119,7 +121,9 @@ spec:
             severity: critical
             tenant: jdwillmsen
           annotations:
-            summary: "No backup freshness signal exists for the Minecraft world"
+            action: "Check that the backup reporter is running and being collected."
+            summary: "Nothing is reporting on FWB backups"
+            resolved_summary: "FWB backups are reporting again"
             description: "No freshness signal exists for the Minecraft world backup. It is not merely stale — nothing is reporting on it at all, so every other backup alert for it is silent too. Check the backup exporter Deployment and its ServiceMonitor in jdwillmsen-prd."
             runbook_url: "https://github.com/jdwlabs/platform/blob/main/docs/OPERATIONS.md#5-troubleshooting-symptom--fix"
 
@@ -210,7 +214,9 @@ spec:
             severity: critical
             tenant: jdwillmsen
           annotations:
-            summary: "The Minecraft world backup has been unobserved for multiple backup intervals"
+            action: "Read the backup reporter's log for why it cannot see the archive."
+            summary: "Nobody can see whether the FWB backups are good (the backups themselves may still run)"
+            resolved_summary: "FWB backups can be checked again"
             description: >-
               backup_state_reported has read 0 for over twice jdwillmsen-minecraft-fwb-prd-backup's own freshness
               budget, and the CronJob has completed at least one successful run in that time — so this is not an
@@ -298,7 +304,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "The Minecraft volume check is running but failing"
+            action: "Read the log of the last failed check. If it says \"no route to host\", wait for the next run in 5 minutes. If the disk is read-only, do not stop, restart or delete anything: the world must be copied first."
+            summary: "The check that watches the FWB world disk keeps failing"
+            resolved_summary: "The check of the FWB world disk has stopped failing"
             description: >-
               {{ $value }} runs of jdwillmsen-minecraft-fwb-prd-volume-recovery failed in the last 30 minutes. The check
               only reports: nothing deletes or restarts the server automatically. While its runs fail, a read-only world
@@ -349,7 +357,9 @@ spec:
             namespace: jdwillmsen-prd
             cronjob: jdwillmsen-minecraft-fwb-prd-volume-recovery
           annotations:
-            summary: "No scheduled volume check exists for the Minecraft server"
+            action: "Ask whether it was paused on purpose. Until it is back, look for \"Read-only file system\" in the server's log; if it is there, do not stop, restart or delete anything."
+            summary: "Nothing watches the FWB world disk: its check is not scheduled"
+            resolved_summary: "The check of the FWB world disk is scheduled again"
             description: >-
               The CronJob jdwillmsen-minecraft-fwb-prd-volume-recovery is either suspended, deleted, or was never
               created in jdwillmsen-prd. It is what reports a read-only world volume or a server stuck on an old
@@ -397,7 +407,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "Minecraft server is not Ready"
+            summary: "The FWB server is not ready: players cannot join"
+            action: "Is planned work running? Then wait. If not, read the server's log. Do not stop, restart or delete the server: if its disk is read-only, a restart can lose world data."
+            resolved_summary: "The FWB server is ready again"
             description: >-
               The Bedrock server container has failed its kubelet readiness probe (mc-monitor status-bedrock against
               127.0.0.1:31132) for ten minutes, so players cannot join either. The container restarts itself on a
@@ -509,7 +521,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "Minecraft server StatefulSet cannot roll out its current revision"
+            action: "Do not delete or restart the server. Read its log first, then follow \"Superseded revision\" in the joinability runbook."
+            summary: "A change to the FWB server is stuck and will not arrive by itself"
+            resolved_summary: "The FWB server runs its current settings again"
             description: >-
               The StatefulSet has a revision its pod is not running, and has been unable to deliver it for thirty
               minutes. This does not resolve on its own: a pod that has never gone Ready is never replaced, so the
@@ -750,7 +764,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "Minecraft chat agent has lost its Bedrock session"
+            action: "Check whether it was parked on purpose. If not, read its log. Do not restart it again and again: too many sign-ins can make Microsoft block its account."
+            summary: "The FWB chat helper is not in the game (players can still play)"
+            resolved_summary: "The FWB chat helper is back in the game"
             description: >-
               The chat agent should be in the world and has been out of it for most of the last ten minutes.{{ if $labels.actor }}
               A parked agent never raises this; check `tools/mc presence ls` first if you did not expect it to be
@@ -783,7 +799,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "No connection signal exists for the Minecraft chat agent"
+            summary: "Nothing reports whether the FWB chat helper is in game"
+            action: "Check that the chat agent is running and being collected."
+            resolved_summary: "The chat helper's in-game status reports again"
             description: >-
               mc_agent_connected has not been scraped from jdwillmsen-prd for fifteen minutes. The agent may be
               connected fine, but nothing can now tell you if it is not — its presence series come from the same pod,
@@ -825,7 +843,9 @@ spec:
             tenant: jdwillmsen
             namespace: jdwillmsen-prd
           annotations:
-            summary: "Microsoft is rejecting the Minecraft chat agent's sign-in: a human must act on the account"
+            summary: "Microsoft refuses the chat helper's sign-in; the owner must act"
+            action: "Follow the sign-in runbook. Only the owner can sign in to that account."
+            resolved_summary: "No new refused sign-in of the FWB chat helper in the last while. Check that it is in the game."
             description: >-
               Microsoft has rejected the login of the chat agent behind jdwillmsen-minecraft-fwb-prd-server-agent
               {{ $value | printf "%.0f" }} times in the last forty minutes. Retrying cannot fix this. Follow
