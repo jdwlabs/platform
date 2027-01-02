@@ -266,11 +266,12 @@ customSkills:
          With execute_prometheus_range_query check
          kube_pod_container_status_restarts_total and node_boot_time_seconds.
          Ask only for the alert's own namespace or node and that time window.
-         Applications are in namespace argocd. Check those whose destination is
-         the alert's namespace or the far end's, and always the governance-*
-         ones: their destination is argocd, but they change network policies,
-         quotas and limits in every tenant namespace. For a node alert, check
-         all Applications with a history entry in that window.
+         That limit is not for Argo CD: for every alert list the names of all
+         Applications in namespace argocd with a status.history entry or a
+         status.operationState start in that window, whatever their
+         destination. governance-*, Cilium and the gateway change things in
+         other namespaces. Look first at those for the alert's namespace or
+         the far end's.
          A change is a lead, not yet the cause.
       2. Was the far end of a lost connection stopped at the alert's time, not
          only now? Check kube_statefulset_replicas or
