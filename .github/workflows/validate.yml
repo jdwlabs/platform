@@ -239,6 +239,36 @@ jobs:
       - name: Check the rendered config and resolve the routing matrix
         run: tests/alertmanager-routing/run.sh
 
+  # Renders made-up alert groups through the Discord template, and checks that
+  # our own rules carry the annotations the message is built from. The amtool
+  # version is the one the cluster runs: template functions differ by release.
+  alert-messages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install dependencies
+        run: pip install -r tools/requirements.txt
+      - name: Install amtool
+        env:
+          ALERTMANAGER_VERSION: "0.35.1"
+          ALERTMANAGER_SHA256: "626bb9ae4486e14044705a6d6a0394f2ad8e3bf40df918f18f15b3d3775aa069"
+        run: |
+          python3 "$GITHUB_WORKSPACE/tools/retry_http.py" \
+            "https://github.com/prometheus/alertmanager/releases/download/v${ALERTMANAGER_VERSION}/alertmanager-${ALERTMANAGER_VERSION}.linux-amd64.tar.gz" \
+            alertmanager.tar.gz
+          echo "${ALERTMANAGER_SHA256}  alertmanager.tar.gz" | sha256sum -c -
+          tar -xzf alertmanager.tar.gz --wildcards '*/amtool' --strip-components=1
+          sudo mv amtool /usr/local/bin/
+      - name: Check the annotations of our rules
+        run: python3 tests/alert-annotations/check.py
+      - name: Render the Discord messages
+        run: python3 tests/alert-messages/check.py
+
   # helm-lint renders the envelope with its default values, where no namespace
   # is defined, so the network policies it produces for real tenants never
   # passed through a check. This renders it per tenant, the way the governance
