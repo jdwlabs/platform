@@ -121,7 +121,7 @@ If a fresh bootstrap leaves the cluster in a known-bad state:
 | `applicationset/platform-services` stuck terminating | `platformctl bootstrap heal --stuck-finalizer --kind ApplicationSet --name platform-services` |
 | `default` AppProject missing                         | `platformctl bootstrap heal --default-project`                              |
 | `kubelet-serving-cert-approver` Application stale    | `platformctl bootstrap heal --cert-approver`                                |
-| TLS certs not reissuing                              | `platformctl bootstrap heal --tls-reissue`                                  |
+| TLS certs not reissuing                              | [Operations §4](OPERATIONS.md#4-tls-certs): find the reason first. `platformctl bootstrap heal --tls-reissue` deletes every certificate in the cluster |
 | Longhorn pre-upgrade hook fails on fresh cluster     | `platformctl bootstrap heal --longhorn-fresh-install`                       |
 | Run every safe recovery in order                     | `platformctl bootstrap heal --all`                                          |
 
