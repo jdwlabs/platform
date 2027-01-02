@@ -1,0 +1,37 @@
+# Dead runbook links that are already known, one '<rule> <url>' per line.
+# A dead link that is not listed fails the check. A listed pair that opens
+# again, or is no longer used by that rule, also fails, so this list can
+# only shrink.
+AlertmanagerClusterFailedPeers https://runbooks.prometheus-operator.dev/runbooks/alertmanager/alertmanagerclusterfailedpeers
+KubeAPIInstanceUnreachable https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeapiinstanceunreachable
+KubeControllerManagerInstanceUnreachable https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubecontrollermanagerinstanceunreachable
+KubeDeploymentRolloutStuck https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubedeploymentrolloutstuck
+KubeJobNotCompleted https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobnotcompleted
+KubeNodeEviction https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodeeviction
+KubeNodePressure https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubenodepressure
+KubePdbNotEnoughHealthyPods https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepdbnotenoughhealthypods
+KubePersistentVolumeInodesFillingUp https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumeinodesfillingup
+KubeSchedulerInstanceUnreachable https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeschedulerinstanceunreachable
+KubeletInstanceUnreachable https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubeletinstanceunreachable
+NodeBondingDegraded https://runbooks.prometheus-operator.dev/runbooks/node/nodebondingdegraded
+NodeCPUHighUsage https://runbooks.prometheus-operator.dev/runbooks/node/nodecpuhighusage
+NodeDiskIOSaturation https://runbooks.prometheus-operator.dev/runbooks/node/nodediskiosaturation
+NodeMemoryHighUtilization https://runbooks.prometheus-operator.dev/runbooks/node/nodememoryhighutilization
+NodeMemoryMajorPagesFaults https://runbooks.prometheus-operator.dev/runbooks/node/nodememorymajorpagesfaults
+NodeSystemSaturation https://runbooks.prometheus-operator.dev/runbooks/node/nodesystemsaturation
+NodeSystemdServiceCrashlooping https://runbooks.prometheus-operator.dev/runbooks/node/nodesystemdservicecrashlooping
+NodeSystemdServiceFailed https://runbooks.prometheus-operator.dev/runbooks/node/nodesystemdservicefailed
+PrometheusHighQueryLoad https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheushighqueryload
+PrometheusKubernetesListWatchFailures https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheuskuberneteslistwatchfailures
+PrometheusOperatorResourceError https://runbooks.prometheus-operator.dev/runbooks/prometheus-operator/prometheusoperatorresourceerror
+PrometheusOperatorStatusUpdateErrors https://runbooks.prometheus-operator.dev/runbooks/prometheus-operator/prometheusoperatorstatusupdateerrors
+PrometheusSDRefreshFailure https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheussdrefreshfailure
+PrometheusScrapeBodySizeLimitHit https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheusscrapebodysizelimithit
+PrometheusScrapeSampleLimitHit https://runbooks.prometheus-operator.dev/runbooks/prometheus/prometheusscrapesamplelimithit
+etcdDatabaseHighFragmentationRatio https://runbooks.prometheus-operator.dev/runbooks/etcd/etcddatabasehighfragmentationratio
+etcdDatabaseQuotaLowSpace https://runbooks.prometheus-operator.dev/runbooks/etcd/etcddatabasequotalowspace
+etcdExcessiveDatabaseGrowth https://runbooks.prometheus-operator.dev/runbooks/etcd/etcdexcessivedatabasegrowth
+etcdHighCommitDurations https://runbooks.prometheus-operator.dev/runbooks/etcd/etcdhighcommitdurations
+etcdHighNumberOfFailedProposals https://runbooks.prometheus-operator.dev/runbooks/etcd/etcdhighnumberoffailedproposals
+etcdHighNumberOfLeaderChanges https://runbooks.prometheus-operator.dev/runbooks/etcd/etcdhighnumberofleaderchanges
+etcdMemberCommunicationSlow https://runbooks.prometheus-operator.dev/runbooks/etcd/etcdmembercommunicationslow

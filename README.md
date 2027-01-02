@@ -54,6 +54,8 @@ Every tenant inherits a baseline from `helm-charts/tenant-envelope` without conf
 - `tests/` - Test fixtures for Prometheus rules, Alertmanager routing and the tenant-envelope chart
 - `docs/` - Architecture and onboarding documentation; decision records under `docs/adr/`
 
+`tests/runbook-links/` opens every alert `runbook_url` in the tree, including the rules the pinned kube-prometheus-stack chart renders. Links into this repo's `docs/*.md` are checked against the checked-out headings, so a pull request can add the section it points at. A 404 or 410 fails unless that rule and URL are already listed in `known-dead.txt`; a listed pair that opens again, or is no longer used, also fails, so the list can only shrink. The same shrinking list covers repo rules that still have no link. A timeout, 429 or 5xx is printed as a warning and does not fail the job.
+
 ## Stack
 
 Chart versions are pinned in `tenants/platform/tenant.yaml`.
