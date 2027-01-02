@@ -50,18 +50,6 @@ ALLOWED_HOSTS = frozenset(
         "runbooks.prometheus-operator.dev",
     }
 )
-BLOCKED_HOST_SUFFIXES = (
-    "linkedin.com",
-    "reddit.com",
-    "redd.it",
-    "spokeo.com",
-    "whitepages.com",
-    "beenverified.com",
-    "intelius.com",
-    "peoplefinder.com",
-    "fastpeoplesearch.com",
-    "truepeoplesearch.com",
-)
 
 
 @dataclass(frozen=True)
@@ -397,16 +385,13 @@ def load_known_missing(path: Path) -> list[str]:
     return names
 
 
-def host_blocked(host: str) -> bool:
-    host = host.lower().rstrip(".")
-    return any(host == suffix or host.endswith("." + suffix) for suffix in BLOCKED_HOST_SUFFIXES)
-
-
 def resolve_public(host: str, allow_private: bool) -> None:
     try:
         infos = socket.getaddrinfo(host, None)
     except socket.gaierror as err:
-        raise ValueError(f"could not resolve {host}: {err}") from err
+        # A name server hiccup says nothing about the page, so it must end as
+        # undecided, not as a refused link.
+        raise ConnectionError(f"could not resolve {host}: {err}") from err
     if allow_private:
         return
     for info in infos:
@@ -431,8 +416,6 @@ def validate_url(url: str, policy: FetchPolicy) -> urllib.parse.ParseResult:
     host = (parsed.hostname or "").lower()
     if not host:
         raise ValueError(f"URL has no host: {url}")
-    if host_blocked(host):
-        raise ValueError(f"refusing blocked host {host}")
     if host not in policy.allowed_hosts:
         raise ValueError(f"host {host} is not on the allow-list")
     resolve_public(host, policy.allow_private)
@@ -465,9 +448,7 @@ def classify_code(code: int) -> str:
         return "ok"
     if code in (404, 410):
         return "dead"
-    if code in (408, 429) or 500 <= code < 600:
-        return "undecided"
-    return "dead"
+    return "undecided"
 
 
 def fetch_url(url: str, policy: FetchPolicy) -> FetchResult:

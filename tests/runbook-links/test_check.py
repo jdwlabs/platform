@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -315,6 +316,20 @@ class CheckerTests(unittest.TestCase):
             )
             self.assertEqual(report.failures, [])
             self.assertTrue(report.warnings)
+
+
+class TransientTest(unittest.TestCase):
+    def test_only_not_found_and_gone_are_dead(self):
+        for code in (404, 410):
+            self.assertEqual(check.classify_code(code), "dead")
+        for code in (401, 403, 408, 429, 500, 503):
+            self.assertEqual(check.classify_code(code), "undecided")
+
+    def test_a_failed_name_lookup_is_undecided(self):
+        policy = check.FetchPolicy(allowed_hosts=frozenset({"gone.invalid"}), retries=0)
+        with mock.patch.object(check.socket, "getaddrinfo", side_effect=check.socket.gaierror("no answer")):
+            result = check.fetch_url("https://gone.invalid/page", policy)
+        self.assertEqual(result.status, "undecided")
 
 
 if __name__ == "__main__":
