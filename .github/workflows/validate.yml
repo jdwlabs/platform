@@ -136,6 +136,30 @@ jobs:
       - name: Check and unit-test PrometheusRules
         run: tests/prometheus-rules/run.sh
 
+  # A runbook_url is only useful if the page still opens. promtool never
+  # follows it, so a renamed heading or a retired upstream page stays green
+  # until someone is already in an incident. Helm is pinned for the same
+  # reason tenant-envelope pins it: the chart rules under test are the ones
+  # the pinned revision actually renders.
+  runbook-links:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.x"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Install dependencies
+        run: pip install -r tools/requirements.txt
+      - uses: azure/setup-helm@v5.1.0
+        with:
+          version: v4.3.3
+      - name: Open every alert runbook link
+        run: bash tests/runbook-links/run.sh
+
   # A probe module is only interpreted when it runs, so a body pattern that
   # matches nothing, or a status list that admits an error page, passes every
   # check that stops at the YAML.
